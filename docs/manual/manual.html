@@ -1,0 +1,1103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>deploykit Operator's Manual</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Serif:wght@400;500;600&display=block" rel="stylesheet">
+<style>
+:root {
+  --ink: #16181a;
+  --graphite: #3c4146;
+  --muted: #6b7178;
+  --rule: #d6d2c9;
+  --panel: #f4f2ed;
+  --panel-deep: #e9e5dc;
+  --accent: #a4381b;
+  --accent-soft: #f6e8e1;
+  --ok: #2f5d3a;
+  --ok-soft: #e4ece3;
+}
+@page {
+  size: A4;
+  margin: 22mm 19mm 22mm 19mm;
+  @bottom-left { content: "deploykit 2.0 \2014  Operator\2019s Manual"; font: 400 7.5pt "IBM Plex Sans"; color: #6b7178; }
+  @bottom-right { content: counter(page); font: 500 7.5pt "IBM Plex Mono"; color: #3c4146; }
+}
+@page cover { margin: 0; @bottom-left { content: none; } @bottom-right { content: none; } }
+* { box-sizing: border-box; }
+html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body { margin: 0; font: 400 9.6pt/1.55 "IBM Plex Sans", sans-serif; color: var(--ink); background: #fff; }
+p { margin: 0 0 7pt; }
+a { color: inherit; text-decoration: none; }
+code, pre, .mono { font-family: "IBM Plex Mono", monospace; }
+code { font-size: 8.6pt; background: var(--panel); padding: 0.5pt 3pt; border-radius: 2pt; }
+pre { font-size: 8.2pt; line-height: 1.5; background: var(--panel); border-left: 2pt solid var(--graphite); padding: 7pt 10pt; margin: 4pt 0 9pt; white-space: pre-wrap; break-inside: avoid; }
+pre code { background: none; padding: 0; font-size: inherit; }
+pre .c { color: var(--muted); }
+strong { font-weight: 600; }
+
+/* cover */
+.cover { page: cover; height: 297mm; width: 210mm; position: relative; page-break-after: always; overflow: hidden; background: #fbfaf7; padding: 30mm 22mm 0 24mm; }
+.cover .band { position: absolute; left: 0; top: 0; bottom: 0; width: 9mm; background: var(--ink); }
+.cover .band::after { content: ""; position: absolute; left: 0; right: 0; top: 118mm; height: 26mm; background: var(--accent); }
+.cover .kicker { font: 500 8.5pt "IBM Plex Mono"; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); margin-bottom: 16mm; }
+.cover h1 { font: 500 44pt/1.02 "IBM Plex Serif", serif; margin: 0; letter-spacing: -0.01em; }
+.cover .sub { font: 400 15pt/1.35 "IBM Plex Serif", serif; color: var(--graphite); margin-top: 7mm; max-width: 130mm; }
+.cover .meta { position: absolute; left: 24mm; right: 22mm; bottom: 24mm; border-top: 0.8pt solid var(--ink); padding-top: 5mm; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6mm; font-size: 8.4pt; }
+.cover .meta b { display: block; font: 500 7pt "IBM Plex Mono"; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); margin-bottom: 1.5mm; }
+.cover svg { position: absolute; left: 24mm; top: 150mm; width: 164mm; }
+
+/* structure */
+h2 { font: 500 21pt/1.15 "IBM Plex Serif", serif; margin: 0 0 4pt; page-break-before: always; padding-top: 2pt; }
+h2 .n { display: block; font: 500 8pt "IBM Plex Mono"; letter-spacing: 0.14em; color: var(--accent); margin-bottom: 7pt; text-transform: uppercase; }
+h2 + .lede { font: 400 11pt/1.5 "IBM Plex Serif", serif; color: var(--graphite); margin: 6pt 0 14pt; padding-bottom: 12pt; border-bottom: 0.6pt solid var(--rule); }
+h3 { font: 600 11pt/1.3 "IBM Plex Sans"; margin: 16pt 0 5pt; break-after: avoid; }
+h4 { font: 600 9.2pt "IBM Plex Sans"; margin: 11pt 0 3pt; color: var(--graphite); break-after: avoid; }
+ul, ol { margin: 0 0 8pt; padding-left: 15pt; }
+li { margin-bottom: 2.5pt; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 14pt; }
+
+table { width: 100%; border-collapse: collapse; margin: 5pt 0 11pt; font-size: 8.7pt; break-inside: auto; }
+th { text-align: left; font: 600 7.6pt "IBM Plex Sans"; text-transform: uppercase; letter-spacing: 0.06em; color: var(--graphite); border-bottom: 1pt solid var(--ink); padding: 4pt 6pt 4pt 0; }
+td { border-bottom: 0.5pt solid var(--rule); padding: 4.5pt 8pt 4.5pt 0; vertical-align: top; }
+tr { break-inside: avoid; }
+td code, th code { white-space: nowrap; }
+td.w { white-space: nowrap; }
+thead { display: table-header-group; }
+table.keep { break-inside: avoid; }
+
+.note, .caution { break-inside: avoid; margin: 8pt 0 11pt; padding: 7pt 11pt; font-size: 9pt; }
+.note { background: var(--panel); border-left: 2pt solid var(--graphite); }
+.caution { background: var(--accent-soft); border-left: 2pt solid var(--accent); }
+.note b.t, .caution b.t { display: block; font: 600 7.4pt "IBM Plex Mono"; letter-spacing: 0.1em; text-transform: uppercase; margin-bottom: 2pt; }
+.caution b.t { color: var(--accent); }
+
+figure { margin: 10pt 0 14pt; break-inside: avoid; }
+figure svg { width: 100%; height: auto; display: block; }
+figcaption { font-size: 8pt; color: var(--muted); margin-top: 5pt; border-top: 0.5pt solid var(--rule); padding-top: 4pt; }
+figcaption b { font: 500 7.4pt "IBM Plex Mono"; color: var(--ink); letter-spacing: 0.06em; margin-right: 5pt; }
+
+.toc { columns: 1; margin-top: 8pt; }
+.toc div { display: grid; grid-template-columns: 26pt 1fr; padding: 5.5pt 0; border-bottom: 0.5pt solid var(--rule); font-size: 10pt; }
+.toc div span:first-child { font: 500 8.5pt "IBM Plex Mono"; color: var(--accent); padding-top: 1.5pt; }
+.toc small { display: block; color: var(--muted); font-size: 8.4pt; }
+
+.steps { counter-reset: s; list-style: none; padding: 0; }
+.steps > li { counter-increment: s; position: relative; padding-left: 22pt; margin-bottom: 6pt; break-inside: avoid; }
+.steps > li::before { content: counter(s); position: absolute; left: 0; top: 0.5pt; width: 14pt; height: 14pt; border: 0.9pt solid var(--ink); border-radius: 50%; font: 500 7.5pt/13pt "IBM Plex Mono"; text-align: center; }
+
+/* diagram vocabulary */
+svg text { font-family: "IBM Plex Sans", sans-serif; fill: var(--ink); }
+svg .t { font-size: 11px; font-weight: 600; }
+svg .s { font-size: 9.5px; fill: var(--muted); }
+svg .m { font-family: "IBM Plex Mono", monospace; font-size: 9px; fill: var(--graphite); }
+svg .ma { font-family: "IBM Plex Mono", monospace; font-size: 9px; fill: var(--accent); }
+svg .cap { font-family: "IBM Plex Mono", monospace; font-size: 8px; letter-spacing: 0.12em; fill: var(--muted); }
+svg .b { fill: #fff; stroke: var(--graphite); stroke-width: 1.1; }
+svg .p { fill: var(--panel); stroke: var(--graphite); stroke-width: 1.1; }
+svg .pd { fill: var(--panel-deep); stroke: none; }
+svg .a { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.3; }
+svg .g { fill: var(--ok-soft); stroke: var(--ok); stroke-width: 1.2; }
+svg .zone { fill: none; stroke: var(--graphite); stroke-width: 0.9; stroke-dasharray: 3 3; }
+svg .ln { stroke: var(--graphite); stroke-width: 1.2; fill: none; }
+svg .la { stroke: var(--accent); stroke-width: 1.6; fill: none; }
+svg .lg { stroke: var(--ok); stroke-width: 1.4; fill: none; }
+svg .ld { stroke: var(--graphite); stroke-width: 1.1; fill: none; stroke-dasharray: 4 3; }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#3c4146"/></marker>
+    <marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#a4381b"/></marker>
+    <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2f5d3a"/></marker>
+  </defs>
+</svg>
+
+<!-- ============================ COVER ============================ -->
+<section class="cover">
+  <div class="band"></div>
+  <div class="kicker">Operator’s Manual · Version 2.0</div>
+  <h1>deploykit</h1>
+  <div class="sub">Encrypted configuration, health-gated deploys and one-step rollback for docker-compose projects on your own servers.</div>
+  <svg viewBox="0 0 620 170" aria-hidden="true">
+    <rect x="0" y="40" width="150" height="86" rx="3" class="b"/>
+    <text x="16" y="66" class="t">Repository</text>
+    <text x="16" y="86" class="m">deploy/manifest.yml</text>
+    <text x="16" y="101" class="m">deploy/prod/*.sops</text>
+    <rect x="235" y="40" width="150" height="86" rx="3" class="a"/>
+    <text x="251" y="66" class="t">kit</text>
+    <text x="251" y="86" class="m">check · render</text>
+    <text x="251" y="101" class="m">deploy · rollback</text>
+    <rect x="470" y="40" width="150" height="86" rx="3" class="b"/>
+    <text x="486" y="66" class="t">Server</text>
+    <text x="486" y="86" class="m">~/apps/&lt;project&gt;</text>
+    <text x="486" y="101" class="m">release: current</text>
+    <line x1="150" y1="83" x2="231" y2="83" class="ln" marker-end="url(#ah)"/>
+    <line x1="385" y1="83" x2="466" y2="83" class="la" marker-end="url(#aa)"/>
+    <text x="400" y="74" class="cap">SSH</text>
+  </svg>
+  <div class="meta">
+    <div><b>Applies to</b>deploykit v2.x<br>manifest version 2</div>
+    <div><b>Repository</b>github.com/alexisselorm/deploykit<br>private</div>
+    <div><b>Edition</b>September 2026</div>
+  </div>
+</section>
+
+<!-- ============================ CONTENTS ============================ -->
+<h2 style="page-break-before: auto"><span class="n">Contents</span>What this manual covers</h2>
+<p class="lede" style="font: 400 11pt/1.5 'IBM Plex Serif', serif; color: var(--graphite); margin: 6pt 0 14pt; padding-bottom: 12pt; border-bottom: 0.6pt solid var(--rule);">Read chapters 1 to 4 once to learn the model. After that, the procedures in chapter 11 and the reference chapters are what you will come back to.</p>
+<div class="toc">
+  <div><span>01</span><span>What deploykit does<small>The problem it solves and the pieces involved</small></span></div>
+  <div><span>02</span><span>Core concepts<small>Projects, environments, server kinds, env files, releases</small></span></div>
+  <div><span>03</span><span>How kit knows which server it is talking to<small>Target resolution, overrides, and host identity</small></span></div>
+  <div><span>04</span><span>Installing and preparing a machine<small>Tools, age keys, the kit command</small></span></div>
+  <div><span>05</span><span>Anatomy of a project<small>Files, the manifest, what goes in git</small></span></div>
+  <div><span>06</span><span>Environment files and encryption<small>Where values live, who can read them, how to change them</small></span></div>
+  <div><span>07</span><span>kit check<small>What it verifies and how to act on its findings</small></span></div>
+  <div><span>08</span><span>Deploying<small>Every step from your terminal to healthy containers</small></span></div>
+  <div><span>09</span><span>Releases and rollback<small>What is recorded, what is restored, what is not</small></span></div>
+  <div><span>10</span><span>Shared VPS and own server<small>One layout for both, and moving between them</small></span></div>
+  <div><span>11</span><span>Procedures<small>Step-by-step runbooks for common operations</small></span></div>
+  <div><span>12</span><span>GitHub Actions<small>The reusable workflow, secrets and access</small></span></div>
+  <div><span>13</span><span>Command reference<small>Every command, option and environment variable</small></span></div>
+  <div><span>14</span><span>Troubleshooting<small>Messages, causes and fixes</small></span></div>
+  <div><span>15</span><span>Limits and safety notes<small>What the kit does not do for you</small></span></div>
+  <div><span>A</span><span>Appendix<small>Server layout, deploying without the kit</small></span></div>
+</div>
+
+<!-- ============================ 01 ============================ -->
+<h2><span class="n">Chapter 01</span>What deploykit does</h2>
+<p class="lede">deploykit takes a project that already runs with docker compose on a VPS and makes its deployments repeatable: configuration lives encrypted in the repository, every deploy is checked before it leaves your machine, and a release that fails its health checks is replaced by the one that was running.</p>
+
+<p>It is built for the layout the <code>/dockerize</code> skill produces and that existing projects already use: a <code>docker-compose.prod.yml</code> in the project root, a root <code>.env</code> for the variables compose interpolates, one <code>env/&lt;service&gt;.env</code> per service, and a directory per project on the server, typically <code>~/apps/&lt;project&gt;</code>. Nothing about that layout changes when a project adopts the kit.</p>
+
+<h3>What it replaces</h3>
+<table>
+  <thead><tr><th style="width:36%">Before</th><th>With deploykit</th></tr></thead>
+  <tr><td>Env files created by hand on the server and edited over SSH</td><td>Env files stored encrypted in the repository; edited with <code>kit env set</code> or <code>kit env edit</code>; shipped on every deploy</td></tr>
+  <tr><td>A <code>deploy.sh</code> copied into each project</td><td>One versioned script inside the kit, uploaded with each deploy</td></tr>
+  <tr><td>“Must match env/db.env” comments</td><td><code>match:</code> entries that the kit enforces and updates together</td></tr>
+  <tr><td>Finding a missing variable after the deploy</td><td><code>kit check</code> compares every production file with its <code>.example</code> before anything is uploaded</td></tr>
+  <tr><td>Rolling back by re-running an old build</td><td>The exact images of the last healthy release are kept on the server and restored in one step</td></tr>
+</table>
+
+<figure>
+<svg viewBox="0 0 640 330">
+  <text x="0" y="12" class="cap">WHERE THINGS LIVE</text>
+  <rect x="0" y="26" width="178" height="118" rx="3" class="b"/>
+  <text x="12" y="46" class="t">Your machine</text>
+  <text x="12" y="64" class="m">kit (CLI)</text>
+  <text x="12" y="78" class="m">yq · sops · ssh</text>
+  <text x="12" y="92" class="m">~/.config/sops/age/keys.txt</text>
+  <text x="12" y="112" class="s">Decrypts with your age key.</text>
+  <text x="12" y="126" class="s">Reaches the server over SSH.</text>
+
+  <rect x="0" y="172" width="178" height="118" rx="3" class="b"/>
+  <text x="12" y="192" class="t">GitHub Actions</text>
+  <text x="12" y="210" class="m">deploykit deploy.yml@v2</text>
+  <text x="12" y="224" class="m">SOPS_AGE_KEY · VPS_SSH_KEY</text>
+  <text x="12" y="238" class="m">VPS_KNOWN_HOSTS</text>
+  <text x="12" y="258" class="s">Runs the same kit commands</text>
+  <text x="12" y="272" class="s">as your machine.</text>
+
+  <rect x="231" y="70" width="178" height="176" rx="3" class="p"/>
+  <text x="243" y="90" class="t">Project repository</text>
+  <text x="243" y="110" class="m">docker-compose.prod.yml</text>
+  <text x="243" y="124" class="m">.env.example</text>
+  <text x="243" y="138" class="m">env/*.env.example</text>
+  <text x="243" y="152" class="m">deploy/manifest.yml</text>
+  <text x="243" y="166" class="ma">deploy/prod/.env.sops</text>
+  <text x="243" y="180" class="ma">deploy/prod/env/*.env.sops</text>
+  <text x="243" y="194" class="m">.sops.yaml</text>
+  <text x="243" y="218" class="s">Values encrypted, names readable.</text>
+  <text x="243" y="232" class="s">No plaintext secrets in git.</text>
+
+  <rect x="462" y="26" width="178" height="264" rx="3" class="b"/>
+  <text x="474" y="46" class="t">Server</text>
+  <text x="474" y="64" class="m">~/apps/&lt;project&gt;/</text>
+  <text x="484" y="78" class="m">docker-compose.prod.yml</text>
+  <text x="484" y="92" class="m">.env · env/*.env (600)</text>
+  <text x="484" y="106" class="m">.kit/state/</text>
+  <rect x="474" y="124" width="154" height="44" rx="2" class="pd"/>
+  <text x="484" y="142" class="t" style="font-size:10px">Traefik</text>
+  <text x="484" y="157" class="m">network traefik-public</text>
+  <rect x="474" y="176" width="154" height="58" rx="2" class="pd"/>
+  <text x="484" y="194" class="t" style="font-size:10px">Project containers</text>
+  <text x="484" y="209" class="m">web · api · workers</text>
+  <text x="484" y="223" class="m">db · cache (internal)</text>
+  <text x="474" y="256" class="s">Release images tagged</text>
+  <text x="474" y="270" class="m">deploykit/&lt;app&gt;:*-current</text>
+
+  <line x1="231" y1="120" x2="182" y2="96" class="ln" marker-end="url(#ah)"/>
+  <line x1="231" y1="200" x2="182" y2="222" class="ln" marker-end="url(#ah)"/>
+  <text x="186" y="160" class="cap">READ</text>
+  <path d="M178,60 C320,30 380,40 458,60" class="la" marker-end="url(#aa)"/>
+  <path d="M178,250 C320,300 380,300 458,262" class="la" marker-end="url(#aa)"/>
+  <text x="280" y="28" class="ma">SSH: bundle + remote.sh</text>
+  <text x="280" y="310" class="ma">SSH: bundle + remote.sh</text>
+</svg>
+<figcaption><b>FIG 1</b>The repository holds the only copy of configuration you edit. Your machine or CI decrypts it, bundles it with the compose file, and ships it over SSH. The server holds the running stack and the record of its releases.</figcaption>
+</figure>
+
+<h3>What it does not do</h3>
+<p>The kit does not build images (your CI does), does not create servers or DNS records, and does not copy volumes. It does not change a project’s compose file or Dockerfiles. Chapter 15 lists the limits in detail.</p>
+
+<!-- ============================ 02 ============================ -->
+<h2><span class="n">Chapter 02</span>Core concepts</h2>
+<p class="lede">Six terms carry the whole model. Every command in the kit is defined in terms of them.</p>
+
+<table>
+  <thead><tr><th style="width:21%">Term</th><th>Meaning</th></tr></thead>
+  <tr><td><strong>Project</strong></td><td>One repository with one <code>docker-compose.prod.yml</code>. Identified by <code>project:</code> in <code>deploy/manifest.yml</code>, which also names its release tags on the server.</td></tr>
+  <tr><td><strong>Environment</strong></td><td>One place the project runs: <code>prod</code>, <code>staging</code>, and so on. Each has its own server settings under <code>environments.&lt;env&gt;</code>, its own encrypted env files under <code>deploy/&lt;env&gt;/</code>, and its own list of people who can decrypt them. Commands act on <code>prod</code> unless given <code>--env</code>.</td></tr>
+  <tr><td><strong>Server kind</strong></td><td><code>shared</code>: a VPS whose Traefik belongs to someone else, used by several tenants. <code>own</code>: a server for this client or project, where the kit installs Traefik. The compose layout is identical for both.</td></tr>
+  <tr><td><strong>App directory</strong></td><td>The directory on the server that holds the running stack, e.g. <code>~/apps/sample-app</code>. Compose names the project after it, so it must match where a stack already runs.</td></tr>
+  <tr><td><strong>Env files</strong></td><td>The root <code>.env</code> plus every <code>env_file</code> named in the compose file. The kit discovers them from the compose file; you do not list them.</td></tr>
+  <tr><td><strong>Release</strong></td><td>The exact set of images that came up healthy in one deploy, tagged on the server as <code>deploykit/&lt;app&gt;:&lt;service&gt;-current</code>. The one before it is kept as <code>-previous</code>.</td></tr>
+</table>
+
+<h3>Two kinds of files, two kinds of truth</h3>
+<p>Files ending in <code>.example</code> describe <em>which</em> variables a service reads and document them. Files under <code>deploy/&lt;env&gt;/</code> hold <em>what</em> those variables are in that environment. <code>kit check</code> compares the two: a variable an example lists but production lacks is an error, because it is exactly the mistake that otherwise surfaces after a deploy.</p>
+
+<h3>Where each value lives</h3>
+<table>
+  <thead><tr><th style="width:32%">Kind of value</th><th style="width:30%">Stored in</th><th>Example</th></tr></thead>
+  <tr><td>Compose-level variable</td><td><code>.env</code></td><td><code>PROJECT_NAME</code>, <code>GITHUB_REPO</code>, domains, <code>TRAEFIK_PREFIX</code></td></tr>
+  <tr><td>Service runtime variable</td><td><code>env/&lt;service&gt;.env</code></td><td><code>DATABASE_URL</code>, API keys</td></tr>
+  <tr><td>Constant derived from a compose variable</td><td><code>environment:</code> in compose</td><td><code>PUBLIC_URL=https://${FRONTEND_DOMAIN}</code></td></tr>
+  <tr><td>Build-time frontend key</td><td>GitHub secret, passed as a build arg</td><td><code>VITE_TURNSTILE_SITE_KEY</code></td></tr>
+  <tr><td>Server address and SSH identity</td><td>GitHub secrets, or the manifest</td><td><code>VPS_HOST</code>, <code>VPS_SSH_KEY</code></td></tr>
+</table>
+
+<!-- ============================ 03 ============================ -->
+<h2><span class="n">Chapter 03</span>How kit knows which server it is talking to</h2>
+<p class="lede">The kit has no memory of its own and no discovery. It works out its target from four inputs, every time, and it relies on SSH to confirm the server is the machine you trusted before.</p>
+
+<figure>
+<svg viewBox="0 0 640 330">
+  <text x="0" y="12" class="cap">TARGET RESOLUTION</text>
+  <rect x="0" y="28" width="148" height="78" rx="3" class="b"/>
+  <text x="12" y="48" class="t">1 · Directory</text>
+  <text x="12" y="66" class="m">current directory</text>
+  <text x="12" y="80" class="m">or kit -C &lt;dir&gt;</text>
+  <text x="12" y="96" class="s">must contain the manifest</text>
+
+  <rect x="164" y="28" width="148" height="78" rx="3" class="b"/>
+  <text x="176" y="48" class="t">2 · Manifest</text>
+  <text x="176" y="66" class="m">deploy/manifest.yml</text>
+  <text x="176" y="80" class="m">project: sample-app</text>
+  <text x="176" y="96" class="s">names the project</text>
+
+  <rect x="328" y="28" width="148" height="78" rx="3" class="b"/>
+  <text x="340" y="48" class="t">3 · Environment</text>
+  <text x="340" y="66" class="m">--env staging</text>
+  <text x="340" y="80" class="m">default: prod</text>
+  <text x="340" y="96" class="s">picks environments.&lt;env&gt;</text>
+
+  <rect x="492" y="28" width="148" height="112" rx="3" class="p"/>
+  <text x="504" y="48" class="t">environments.prod</text>
+  <text x="504" y="66" class="m">server: own</text>
+  <text x="504" y="80" class="m">host: 203.0.113.10</text>
+  <text x="504" y="94" class="m">user: deploy</text>
+  <text x="504" y="108" class="m">port: 22</text>
+  <text x="504" y="122" class="m">dir: apps/sample-app</text>
+
+  <line x1="148" y1="67" x2="160" y2="67" class="ln" marker-end="url(#ah)"/>
+  <line x1="312" y1="67" x2="324" y2="67" class="ln" marker-end="url(#ah)"/>
+  <line x1="476" y1="67" x2="488" y2="67" class="ln" marker-end="url(#ah)"/>
+
+  <rect x="164" y="160" width="312" height="62" rx="3" class="a"/>
+  <text x="176" y="180" class="t">4 · Overrides (win over the manifest)</text>
+  <text x="176" y="198" class="m">VPS_HOST · VPS_USER or VPS_USERNAME · VPS_PORT</text>
+  <text x="176" y="212" class="s">from your shell, or from GitHub secrets in CI</text>
+  <path d="M476,190 C520,190 560,170 560,144" class="la" marker-end="url(#aa)"/>
+
+  <rect x="492" y="246" width="148" height="72" rx="3" class="b"/>
+  <text x="504" y="266" class="t">Target</text>
+  <text x="504" y="284" class="m">deploy@203.0.113.10:22</text>
+  <text x="504" y="298" class="m">~/apps/sample-app</text>
+  <line x1="566" y1="140" x2="566" y2="242" class="ln" marker-end="url(#ah)"/>
+
+  <rect x="164" y="246" width="312" height="72" rx="3" class="g"/>
+  <text x="176" y="266" class="t">5 · SSH checks the server’s identity</text>
+  <text x="176" y="284" class="m">ssh -o BatchMode=yes → ~/.ssh/known_hosts</text>
+  <text x="176" y="298" class="s">Unknown or changed host key: connection refused,</text>
+  <text x="176" y="311" class="s">nothing is uploaded.</text>
+  <line x1="492" y1="282" x2="480" y2="282" class="lg" marker-end="url(#ag)"/>
+</svg>
+<figcaption><b>FIG 2</b>The same inputs always produce the same target. Overrides are the only way the target can differ from what the manifest says.</figcaption>
+</figure>
+
+<h3>The four inputs</h3>
+<ol class="steps">
+  <li><strong>The directory.</strong> The kit reads <code>deploy/manifest.yml</code> from the directory you run it in, or from <code>kit -C &lt;dir&gt;</code>. Run it inside project A and it can only act for project A.</li>
+  <li><strong>The environment.</strong> <code>--env</code> selects <code>environments.&lt;env&gt;</code>; without it, <code>prod</code>. An environment that the manifest does not define is refused.</li>
+  <li><strong>The environment’s settings.</strong> <code>host</code>, <code>user</code>, <code>port</code> (default 22) and <code>dir</code> (default <code>apps/&lt;project&gt;</code> for prod, <code>apps/&lt;project&gt;-&lt;env&gt;</code> otherwise).</li>
+  <li><strong>Overrides.</strong> <code>VPS_HOST</code>, <code>VPS_USER</code> (or <code>VPS_USERNAME</code>) and <code>VPS_PORT</code>, if set, replace the manifest’s values. CI sets them from repository secrets; on your machine they come from your shell.</li>
+</ol>
+
+<h3>How the server’s identity is confirmed</h3>
+<p>Every connection uses <code>ssh -o BatchMode=yes</code>. In batch mode SSH never asks questions: if the server’s host key is not already in <code>~/.ssh/known_hosts</code>, or no longer matches, the connection fails with <code>Host key verification failed</code> and nothing is sent. In CI the known host key comes from the <code>VPS_KNOWN_HOSTS</code> secret, captured once. This is the only identity check: the kit trusts that a server whose key you accepted for that address is the right one.</p>
+
+<h3>How to see the target before acting</h3>
+<ul>
+  <li><code>kit status</code> connects and prints the app, environment, server kind, app directory and running release, and changes nothing.</li>
+  <li>Every command that connects prints its target first, for example <code>uploading to deploy@203.0.113.10:apps/sample-app</code>.</li>
+  <li><code>kit env diff</code> compares the repository with that server’s env files by key name only: a server that belongs to another project shows up as a wall of differences.</li>
+</ul>
+
+<div class="caution"><b class="t">Caution</b>An exported <code>VPS_HOST</code> in your shell silently overrides the manifest for every project you work on in that shell. Prefer <code>host:</code> in the manifest for work from your machine, and keep <code>VPS_*</code> variables to CI.</div>
+
+<!-- ============================ 04 ============================ -->
+<h2><span class="n">Chapter 04</span>Installing and preparing a machine</h2>
+<p class="lede">A machine needs four tools, the kit itself, and an age key. The server needs nothing beyond Docker.</p>
+
+<h3>Requirements</h3>
+<table class="keep">
+  <thead><tr><th style="width:24%">Where</th><th style="width:30%">Needs</th><th>Notes</th></tr></thead>
+  <tr><td>Your machine</td><td>bash 4+, ssh, tar, git, jq</td><td>Linux or WSL; macOS needs a newer bash than the system one</td></tr>
+  <tr><td></td><td>yq v4.54.1, sops v3.13.3</td><td>Pinned and checksum-verified by <code>scripts/install-deps.sh</code></td></tr>
+  <tr><td></td><td>age</td><td>From your package manager; used to create keys</td></tr>
+  <tr><td>Server</td><td>bash, docker with compose, flock</td><td>Standard on Ubuntu and Debian</td></tr>
+</table>
+
+<h3>Install</h3>
+<pre><code>git clone git@github.com:alexisselorm/deploykit.git ~/.deploykit
+~/.deploykit/scripts/install-deps.sh          <span class="c"># yq + sops into ~/.local/bin</span>
+sudo apt install age
+ln -s ~/.deploykit/bin/kit ~/.local/bin/kit
+kit version</code></pre>
+<p>Updating is <code>git -C ~/.deploykit pull</code>. The symlink means the new version is used at once.</p>
+
+<h3>Your age key</h3>
+<p>age keys are what sops encrypts to. Each person and each CI pipeline that must decrypt an environment has one. Create yours once per machine:</p>
+<pre><code>mkdir -p ~/.config/sops/age
+age-keygen -o ~/.config/sops/age/keys.txt
+<span class="c"># prints: Public key: age1...   ← this is what you give to kit init --recipient</span></code></pre>
+<p>sops finds the key at that path automatically. Store a copy of <code>keys.txt</code> in your password manager: without it you cannot decrypt anything encrypted to you.</p>
+
+<h3>A key for CI</h3>
+<p>Create a separate key per client or per project for CI, so revoking one pipeline’s access never touches another:</p>
+<pre><code>age-keygen -o ci-sample-app.key
+gh secret set SOPS_AGE_KEY -R &lt;owner&gt;/&lt;project&gt; &lt; ci-sample-app.key
+<span class="c"># keep the public key for kit init --recipient; then delete the file</span></code></pre>
+
+<h3>SSH</h3>
+<p>Connect once by hand to every server you will deploy to, so its host key is in <code>~/.ssh/known_hosts</code>. Entries in <code>~/.ssh/config</code> (keys, jump hosts) apply, because the kit calls the system <code>ssh</code>. <code>KIT_SSH_OPTS</code> adds options to every connection.</p>
+
+<!-- ============================ 05 ============================ -->
+<h2><span class="n">Chapter 05</span>Anatomy of a project</h2>
+<p class="lede">A project adopts the kit by adding one manifest, one sops configuration, and a directory of encrypted env files. Everything else is what the project already has.</p>
+
+<div class="two">
+<div>
+<h4>In the repository</h4>
+<pre><code>docker-compose.prod.yml
+docker-compose.dev.yml
+.env.example
+env/api.env.example
+env/worker.env.example
+env/db.env.example
+deploy/manifest.yml         <span class="c">← kit</span>
+deploy/prod/.env.sops       <span class="c">← kit</span>
+deploy/prod/env/api.env.sops
+deploy/prod/env/worker.env.sops
+deploy/prod/env/db.env.sops
+.sops.yaml                  <span class="c">← kit</span>
+.github/workflows/deploy.yml</code></pre>
+</div>
+<div>
+<h4>Ignored by git</h4>
+<pre><code>.env
+env/*.env                   <span class="c">local dev values</span>
+.kit/                       <span class="c">rendered bundles</span></code></pre>
+<p><code>kit init</code> adds <code>.kit/</code> to <code>.gitignore</code>, and adds <code>!deploy/**</code> when a broad rule such as <code>.env.*</code> would hide the encrypted files.</p>
+<p>Local development keeps using plain <code>env/*.env</code> files created from the examples. They never reach a server.</p>
+</div>
+</div>
+
+<h3>The manifest</h3>
+<pre><code>version: 2
+project: sample-app
+compose: docker-compose.prod.yml
+traefik: external
+
+migrate:
+  - service: api
+    command: node dist/migrate.js
+
+match:
+  - [env/api.env:INTERNAL_TOKEN, env/worker.env:API_AUTH_TOKEN]
+  - [env/api.env:DB_PASSWORD, env/db.env:POSTGRES_PASSWORD]
+
+allow_missing:
+  - env/api.env:PUBLIC_SITE_URL
+
+files: []
+env_files: []
+
+deploy:
+  wait_timeout: 120
+
+environments:
+  prod:
+    server: own
+    dir: apps/sample-app
+    host: 203.0.113.10
+    user: deploy
+    port: 22</code></pre>
+
+<h3>Manifest fields</h3>
+<table>
+  <thead><tr><th style="width:26%">Field</th><th style="width:15%">Default</th><th>Meaning</th></tr></thead>
+  <tr><td><code>version</code></td><td>required</td><td>Must be <code>2</code>.</td></tr>
+  <tr><td><code>project</code></td><td>required</td><td>Lowercase letters, digits, <code>_</code>, <code>-</code>. Names the release tags and the default app directory.</td></tr>
+  <tr><td><code>compose</code></td><td><code>docker-compose.prod.yml</code></td><td>Production compose file, in the project root.</td></tr>
+  <tr><td><code>traefik</code></td><td><code>external</code></td><td><code>external</code>: services join the external <code>traefik-public</code> network. <code>bundled</code>: the compose file runs its own Traefik (own servers only).</td></tr>
+  <tr><td><code>migrate</code></td><td>none</td><td>Commands run with <code>compose run --rm &lt;service&gt; sh -c</code> before containers are replaced. Leave empty when images migrate at start.</td></tr>
+  <tr><td><code>match</code></td><td>none</td><td>Groups of <code>file:KEY</code> whose values must be equal. Enforced at render; updated together by <code>env set</code>.</td></tr>
+  <tr><td><code>allow_missing</code></td><td>none</td><td><code>file:KEY</code> pairs an example documents but this project deliberately leaves unset.</td></tr>
+  <tr><td><code>files</code></td><td>none</td><td>Extra files uploaded verbatim, e.g. a Traefik config for a bundled Traefik.</td></tr>
+  <tr><td><code>env_files</code></td><td>none</td><td>Env files to manage that the compose file does not name.</td></tr>
+  <tr><td><code>deploy.wait_timeout</code></td><td><code>120</code></td><td>Seconds <code>up --wait</code> allows for health checks.</td></tr>
+  <tr><td><code>environments.&lt;env&gt;.server</code></td><td>required</td><td><code>own</code> or <code>shared</code>.</td></tr>
+  <tr><td><code>environments.&lt;env&gt;.dir</code></td><td><code>apps/&lt;project&gt;</code></td><td>App directory, relative to the deploy user’s home or absolute.</td></tr>
+  <tr><td><code>environments.&lt;env&gt;.host</code>, <code>user</code>, <code>port</code></td><td>none, none, 22</td><td>SSH target. Overridden by <code>VPS_*</code> variables (chapter 3).</td></tr>
+</table>
+
+<h3>How env files are discovered</h3>
+<p>The managed set is always <code>.env</code>, plus every <code>env_file</code> entry in the compose file in any of its three forms (a string, a list of strings, a list of <code>{path: …}</code> maps), plus <code>env_files</code> from the manifest. Each is stored at <code>deploy/&lt;env&gt;/&lt;path&gt;.sops</code>. Adding an <code>env_file</code> to a service is therefore enough for <code>kit check</code> to start asking for it.</p>
+
+<!-- ============================ 06 ============================ -->
+<h2><span class="n">Chapter 06</span>Environment files and encryption</h2>
+<p class="lede">Each env file is stored exactly as the server reads it — comments, quotes, <code>$$</code> escapes — with only the values encrypted. What deploys is byte for byte what was encrypted.</p>
+
+<figure>
+<svg viewBox="0 0 640 300">
+  <text x="0" y="12" class="cap">ONE FILE, TWO PLACES</text>
+  <rect x="0" y="26" width="262" height="150" rx="3" class="b"/>
+  <text x="12" y="46" class="t">Server · ~/apps/sample-app/env/api.env</text>
+  <text x="12" y="70" class="m">NODE_ENV=production</text>
+  <text x="12" y="86" class="m">DATABASE_URL=postgres://app:s3cr…</text>
+  <text x="12" y="102" class="m">SMTP_PASSWORD=sm$$tp#pass</text>
+  <text x="12" y="118" class="m">INTERNAL_TOKEN=9f2c…</text>
+  <text x="12" y="146" class="s">Plaintext, mode 600, read by compose.</text>
+  <text x="12" y="160" class="s">Rewritten on every deploy.</text>
+
+  <rect x="378" y="26" width="262" height="150" rx="3" class="p"/>
+  <text x="390" y="46" class="t">Repo · deploy/prod/env/api.env.sops</text>
+  <text x="390" y="70" class="m">NODE_ENV=<tspan class="ma">ENC[AES256_GCM,…]</tspan></text>
+  <text x="390" y="86" class="m">DATABASE_URL=<tspan class="ma">ENC[AES256_GCM,…]</tspan></text>
+  <text x="390" y="102" class="m">SMTP_PASSWORD=<tspan class="ma">ENC[…]</tspan></text>
+  <text x="390" y="118" class="m">INTERNAL_TOKEN=<tspan class="ma">ENC[…]</tspan></text>
+  <text x="390" y="134" class="m">sops_age__list_0__map_enc=…</text>
+  <text x="390" y="160" class="s">Names readable; values need an age key.</text>
+
+  <path d="M262,70 L374,70" class="la" marker-end="url(#aa)"/>
+  <text x="276" y="62" class="ma">kit env pull</text>
+  <text x="276" y="86" class="s">streamed into sops,</text>
+  <text x="276" y="99" class="s">never on disk</text>
+  <path d="M374,140 L266,140" class="ln" marker-end="url(#ah)"/>
+  <text x="284" y="132" class="m">kit deploy</text>
+  <text x="284" y="156" class="s">decrypted into a</text>
+  <text x="284" y="169" class="s">temporary bundle</text>
+
+  <rect x="0" y="200" width="640" height="88" rx="3" class="b"/>
+  <text x="12" y="220" class="t">What each part of the system can see</text>
+  <text x="12" y="240" class="m">git history, code review, kit check, kit env list</text>
+  <text x="330" y="240" class="s">variable names and structure only</text>
+  <text x="12" y="256" class="m">anyone listed in .sops.yaml for that environment</text>
+  <text x="330" y="256" class="s">values, via their age key</text>
+  <text x="12" y="272" class="m">the server</text>
+  <text x="330" y="272" class="s">the plaintext files it runs with, nothing else</text>
+</svg>
+<figcaption><b>FIG 3</b>The encrypted file mirrors the server’s file line for line. Only blank lines are dropped on encryption; compose ignores them.</figcaption>
+</figure>
+
+<h3>Who can decrypt</h3>
+<p><code>.sops.yaml</code> holds one rule per environment, each with its own list of age public keys (recipients). <code>kit init --recipient …</code> writes the rule for the environment it sets up.</p>
+<pre><code>creation_rules:
+  - path_regex: ^deploy/prod/.*\.sops$
+    age: age1you…,age1ci…
+  - path_regex: ^deploy/staging/.*\.sops$
+    age: age1you…,age1ci-staging…,age1client…</code></pre>
+<p>To add or remove a person, edit the rule and re-encrypt each file of that environment to the new list:</p>
+<pre><code>for f in deploy/prod/.env.sops deploy/prod/env/*.sops; do
+  sops updatekeys --input-type dotenv "$f"
+done</code></pre>
+<div class="note"><b class="t">Note</b>Removing a recipient stops them decrypting future versions. They can still decrypt anything they could read before, from git history. After removing a person who should lose access, rotate the values that matter (chapter 11).</div>
+
+<h3>Changing values</h3>
+<table>
+  <thead><tr><th style="width:40%">Command</th><th>Effect</th></tr></thead>
+  <tr><td><code>kit env set env/api.env KEY</code></td><td>Reads the value from a hidden prompt, or from stdin when piped. Adds the variable if it is new.</td></tr>
+  <tr><td><code>kit env set env/api.env KEY --generate hex32</code></td><td>Generates a random value: <code>hex32</code>, <code>hex64</code>, or <code>base64-32</code> (URL-safe).</td></tr>
+  <tr><td><code>kit env edit env/api.env</code></td><td>Opens the decrypted file in <code>$EDITOR</code> and re-encrypts on save. If the environment has no such file yet, it starts from the <code>.example</code>.</td></tr>
+  <tr><td><code>kit env pull [--force]</code></td><td>Encrypts the server’s current files into the repository. Existing files are kept unless <code>--force</code>.</td></tr>
+  <tr><td><code>kit env import DIR</code></td><td>Same, from a local copy of the app directory.</td></tr>
+  <tr><td><code>kit env diff</code></td><td>Lists keys that exist only in the repository, only on the server, or differ. Never prints values. Exits 1 when anything differs.</td></tr>
+  <tr><td><code>kit env list</code></td><td>For each file: every key, marked <code>set</code>, <code>MISSING</code>, <code>unset (allowed)</code> or <code>set, not in .example</code>. Works without a key.</td></tr>
+</table>
+
+<h3>Values that must match</h3>
+<p>When one secret appears in two files under different names, list the pair under <code>match:</code>. <code>kit env set</code> on either key writes the value to both; a deploy refuses to proceed if they have drifted apart.</p>
+
+<h3>Value rules</h3>
+<p><code>env set</code> writes values the way compose reads them: a <code>$</code> is stored as <code>$$</code>. It refuses values compose would silently alter: line breaks, leading or trailing whitespace, a leading quote, or whitespace followed by <code>#</code> (which compose treats as the start of a comment). Values edited with <code>kit env edit</code> are written exactly as typed, so follow compose’s rules there yourself.</p>
+
+<!-- ============================ 07 ============================ -->
+<h2><span class="n">Chapter 07</span>kit check</h2>
+<p class="lede"><code>kit check</code> runs before every render and deploy, and on its own at any time. It needs no decryption key, so it also runs in pull requests and on machines that cannot read the secrets.</p>
+
+<h3>What it verifies</h3>
+<table>
+  <thead><tr><th style="width:28%">Area</th><th>Checks</th><th style="width:12%">Severity</th></tr></thead>
+  <tr><td>Manifest</td><td>Version, project name, server kind, app directory, migration entries, <code>match</code> syntax, file paths stay inside the project</td><td>error</td></tr>
+  <tr><td>Compose</td><td>File exists and parses; <code>traefik: external</code> has an external <code>traefik-public</code> network and no Traefik service; <code>bundled</code> has one; migration services exist</td><td>error</td></tr>
+  <tr><td>Env files present</td><td>Every managed file has <code>deploy/&lt;env&gt;/&lt;path&gt;.sops</code></td><td>error</td></tr>
+  <tr><td>Against examples</td><td>Every key in <code>&lt;path&gt;.example</code> is set, unless listed in <code>allow_missing</code></td><td>error</td></tr>
+  <tr><td></td><td>Keys set in production that the example does not document</td><td>warning</td></tr>
+  <tr><td></td><td>A managed file without an <code>.example</code> cannot be compared</td><td>warning</td></tr>
+  <tr><td>Match</td><td>Every <code>file:KEY</code> exists in its file (equality is checked at render, with the key)</td><td>error</td></tr>
+  <tr><td>Git</td><td>Encrypted files are not ignored; plaintext env files are not tracked; <code>.kit/</code> is ignored</td><td>error / warning</td></tr>
+</table>
+<p>Exit status is 0 when there are no errors. Warnings never fail the check.</p>
+
+<h3>Typical findings</h3>
+<pre><code>error: NEW_SHARED_SECRET is in env/api.env.example but not in prod's env/api.env
+       (run: kit env set env/api.env NEW_SHARED_SECRET --env prod,
+        or list 'env/api.env:NEW_SHARED_SECRET' under allow_missing)</code></pre>
+<p>A developer documented a new variable and production does not have it. Set it, or record that production deliberately leaves it unset.</p>
+<pre><code>warning: prod's env/api.env sets LEGACY_FLAG, which env/api.env.example does not document</code></pre>
+<p>Either the example is out of date, or production carries a leftover. Update one of them.</p>
+
+<!-- ============================ 08 ============================ -->
+<h2><span class="n">Chapter 08</span>Deploying</h2>
+<p class="lede">A deploy is a check and a render on your side, one upload, and a short script on the server that only replaces running containers once the new ones have passed their health checks.</p>
+
+<figure>
+<svg viewBox="0 0 640 470">
+  <text x="0" y="12" class="cap">kit deploy — STEP BY STEP</text>
+  <rect x="0" y="24" width="200" height="440" rx="3" class="p"/>
+  <text x="12" y="44" class="t">Your machine or CI</text>
+  <rect x="226" y="24" width="414" height="440" rx="3" class="b"/>
+  <text x="238" y="44" class="t">Server · app directory</text>
+
+  <rect x="12" y="60" width="176" height="46" rx="2" class="b"/>
+  <text x="22" y="78" class="t" style="font-size:10px">1  kit check</text>
+  <text x="22" y="94" class="s">any error stops here</text>
+  <rect x="12" y="118" width="176" height="46" rx="2" class="b"/>
+  <text x="22" y="136" class="t" style="font-size:10px">2  Render bundle</text>
+  <text x="22" y="152" class="s">decrypt env files into a temp dir</text>
+  <rect x="12" y="176" width="176" height="46" rx="2" class="a"/>
+  <text x="22" y="194" class="t" style="font-size:10px">3  Upload over SSH</text>
+  <text x="22" y="210" class="s">tar stream, files mode 600</text>
+  <line x1="100" y1="106" x2="100" y2="114" class="ln" marker-end="url(#ah)"/>
+  <line x1="100" y1="164" x2="100" y2="172" class="ln" marker-end="url(#ah)"/>
+  <line x1="188" y1="199" x2="236" y2="82" class="la" marker-end="url(#aa)"/>
+
+  <rect x="240" y="60" width="186" height="44" rx="2" class="b"/>
+  <text x="250" y="78" class="t" style="font-size:10px">4  Lock</text>
+  <text x="250" y="93" class="s">one deploy per app at a time</text>
+  <rect x="440" y="60" width="188" height="44" rx="2" class="b"/>
+  <text x="450" y="78" class="t" style="font-size:10px">5  Preflight</text>
+  <text x="450" y="93" class="s">compose present, traefik-public</text>
+  <rect x="240" y="116" width="186" height="44" rx="2" class="b"/>
+  <text x="250" y="134" class="t" style="font-size:10px">6  Registry login</text>
+  <text x="250" y="149" class="s">token over stdin, if provided</text>
+  <rect x="440" y="116" width="188" height="44" rx="2" class="b"/>
+  <text x="450" y="134" class="t" style="font-size:10px">7  Adopt running stack</text>
+  <text x="450" y="149" class="s">first deploy only: record it</text>
+  <rect x="240" y="172" width="186" height="44" rx="2" class="b"/>
+  <text x="250" y="190" class="t" style="font-size:10px">8  compose pull</text>
+  <text x="250" y="205" class="s">IMAGE_TAG only if --tag given</text>
+  <rect x="440" y="172" width="188" height="44" rx="2" class="b"/>
+  <text x="450" y="190" class="t" style="font-size:10px">9  Migrations</text>
+  <text x="450" y="205" class="s">compose run, new images</text>
+  <line x1="426" y1="82" x2="436" y2="82" class="ln" marker-end="url(#ah)"/>
+  <path d="M534,104 L534,110 L333,110 L333,113" class="ln" marker-end="url(#ah)"/>
+  <line x1="426" y1="138" x2="436" y2="138" class="ln" marker-end="url(#ah)"/>
+  <path d="M534,160 L534,166 L333,166 L333,169" class="ln" marker-end="url(#ah)"/>
+  <line x1="426" y1="194" x2="436" y2="194" class="ln" marker-end="url(#ah)"/>
+
+  <rect x="440" y="236" width="188" height="46" rx="2" class="a"/>
+  <text x="450" y="254" class="t" style="font-size:10px">Migration failed</text>
+  <text x="450" y="270" class="s">stop; running stack untouched</text>
+  <line x1="600" y1="216" x2="600" y2="232" class="la" marker-end="url(#aa)"/>
+
+  <rect x="240" y="236" width="186" height="46" rx="2" class="b"/>
+  <text x="250" y="254" class="t" style="font-size:10px">10  up -d --wait</text>
+  <text x="250" y="270" class="s">no down; unchanged services stay</text>
+  <path d="M470,216 L470,226 L333,226 L333,232" class="ln" marker-end="url(#ah)"/>
+
+  <rect x="240" y="312" width="186" height="140" rx="2" class="g"/>
+  <text x="250" y="332" class="t" style="font-size:10px">Healthy</text>
+  <text x="250" y="352" class="m">tag images *-current</text>
+  <text x="250" y="366" class="m">old current → *-previous</text>
+  <text x="250" y="380" class="m">append .kit/state/history</text>
+  <text x="250" y="394" class="m">prune dangling images</text>
+  <text x="250" y="414" class="s">Exit 0. The release is</text>
+  <text x="250" y="427" class="s">recorded only now.</text>
+
+  <rect x="440" y="312" width="188" height="140" rx="2" class="a"/>
+  <text x="450" y="332" class="t" style="font-size:10px">Unhealthy or timed out</text>
+  <text x="450" y="352" class="m">print ps + last 50 log lines</text>
+  <text x="450" y="366" class="m">start *-current images</text>
+  <text x="450" y="380" class="m">(pinned, no pull)</text>
+  <text x="450" y="400" class="s">Exit non-zero. The previous</text>
+  <text x="450" y="413" class="s">release is running again.</text>
+  <text x="450" y="426" class="s">No release recorded.</text>
+
+  <line x1="300" y1="282" x2="300" y2="308" class="lg" marker-end="url(#ag)"/>
+  <path d="M390,282 L390,296 L520,296 L520,308" class="la" marker-end="url(#aa)"/>
+</svg>
+<figcaption><b>FIG 4</b>Steps 1 to 3 run where you invoke the kit; steps 4 onward run on the server from <code>.kit/remote.sh</code>, which is uploaded with every bundle so the server always runs the matching version.</figcaption>
+</figure>
+
+<h3>Running a deploy</h3>
+<pre><code>kit deploy                      <span class="c"># deploy what the compose file names (usually :latest)</span>
+kit deploy --tag sha-1a2b3c4    <span class="c"># set IMAGE_TAG for this deploy</span>
+kit deploy --env staging</code></pre>
+<p>Without <code>--tag</code>, images resolve exactly as a manual <code>docker compose pull</code> would, which suits projects whose services build independently and publish <code>latest</code>. <code>--tag</code> is refused if the compose file never uses <code>${IMAGE_TAG}</code>, because it would have no effect.</p>
+
+<h3>What is uploaded</h3>
+<p>The compose file, every managed env file (decrypted), any <code>files:</code> from the manifest, and <code>.kit/remote.sh</code>, <code>.kit/plan.env</code> and <code>.kit/migrations</code>. The temporary bundle on your side is deleted when the command ends. Files the kit does not manage in the app directory are left alone.</p>
+
+<h3>Migrations</h3>
+<p>Entries under <code>migrate:</code> run in order with the new images, after pulling and before any container is replaced. A failing migration aborts the deploy with the old release still serving. Images that migrate in their own start command need no entries.</p>
+<div class="caution"><b class="t">Caution</b>If a deploy fails after its migrations have run, the restored release runs against the migrated database. Keep migrations compatible with the release before them: add columns and tables first, remove them in a later release.</div>
+
+<h3>Concurrency</h3>
+<p>The server holds a lock per app directory, so two deploys of one app never overlap; the second fails at once with a clear message. In GitHub Actions deploys of one repository and environment are also queued.</p>
+
+<!-- ============================ 09 ============================ -->
+<h2><span class="n">Chapter 09</span>Releases and rollback</h2>
+<p class="lede">A release is recorded as images, not as a tag name. That makes rollback work however images are tagged upstream — per-service builds, <code>latest</code>, or deliberately pinned tags.</p>
+
+<figure>
+<svg viewBox="0 0 640 270">
+  <text x="0" y="12" class="cap">WHAT THE SERVER KEEPS</text>
+  <g>
+    <rect x="0" y="26" width="148" height="232" rx="3" class="b"/>
+    <text x="12" y="46" class="t">Deploy A</text>
+    <text x="12" y="62" class="s">healthy</text>
+    <text x="12" y="92" class="cap">RUNNING</text>
+    <rect x="12" y="98" width="124" height="26" rx="2" class="g"/><text x="22" y="115" class="m">A</text>
+    <text x="12" y="150" class="cap">CURRENT</text>
+    <rect x="12" y="156" width="124" height="26" rx="2" class="p"/><text x="22" y="173" class="m">A</text>
+    <text x="12" y="208" class="cap">PREVIOUS</text>
+    <rect x="12" y="214" width="124" height="26" rx="2" class="b" style="stroke-dasharray:3 3"/><text x="22" y="231" class="s">none</text>
+  </g>
+  <g transform="translate(164,0)">
+    <rect x="0" y="26" width="148" height="232" rx="3" class="b"/>
+    <text x="12" y="46" class="t">Deploy B</text>
+    <text x="12" y="62" class="s">healthy</text>
+    <text x="12" y="92" class="cap">RUNNING</text>
+    <rect x="12" y="98" width="124" height="26" rx="2" class="g"/><text x="22" y="115" class="m">B</text>
+    <text x="12" y="150" class="cap">CURRENT</text>
+    <rect x="12" y="156" width="124" height="26" rx="2" class="p"/><text x="22" y="173" class="m">B</text>
+    <text x="12" y="208" class="cap">PREVIOUS</text>
+    <rect x="12" y="214" width="124" height="26" rx="2" class="p"/><text x="22" y="231" class="m">A</text>
+  </g>
+  <g transform="translate(328,0)">
+    <rect x="0" y="26" width="148" height="232" rx="3" class="a"/>
+    <text x="12" y="46" class="t">Deploy C</text>
+    <text x="12" y="62" class="s">unhealthy → restored</text>
+    <text x="12" y="92" class="cap">RUNNING</text>
+    <rect x="12" y="98" width="124" height="26" rx="2" class="g"/><text x="22" y="115" class="m">B  (pinned)</text>
+    <text x="12" y="150" class="cap">CURRENT</text>
+    <rect x="12" y="156" width="124" height="26" rx="2" class="p"/><text x="22" y="173" class="m">B</text>
+    <text x="12" y="208" class="cap">PREVIOUS</text>
+    <rect x="12" y="214" width="124" height="26" rx="2" class="p"/><text x="22" y="231" class="m">A</text>
+  </g>
+  <g transform="translate(492,0)">
+    <rect x="0" y="26" width="148" height="232" rx="3" class="b"/>
+    <text x="12" y="46" class="t">kit rollback</text>
+    <text x="12" y="62" class="s">from state after B</text>
+    <text x="12" y="92" class="cap">RUNNING</text>
+    <rect x="12" y="98" width="124" height="26" rx="2" class="g"/><text x="22" y="115" class="m">A  (pinned)</text>
+    <text x="12" y="150" class="cap">CURRENT</text>
+    <rect x="12" y="156" width="124" height="26" rx="2" class="p"/><text x="22" y="173" class="m">A</text>
+    <text x="12" y="208" class="cap">PREVIOUS</text>
+    <rect x="12" y="214" width="124" height="26" rx="2" class="p"/><text x="22" y="231" class="m">B</text>
+  </g>
+</svg>
+<figcaption><b>FIG 5</b>Each box stands for a full set of images, one per service. A failed deploy changes nothing that is recorded. A rollback swaps current and previous, so running it twice returns to where you started.</figcaption>
+</figure>
+
+<h3>What is recorded</h3>
+<ul>
+  <li>For every service, the image it ran in the last healthy release is tagged <code>deploykit/&lt;app&gt;:&lt;service&gt;-current</code>, and the one before as <code>-previous</code>. Tagged images survive <code>docker image prune</code>.</li>
+  <li><code>.kit/state/current</code> and <code>.kit/state/previous</code> hold a label: the <code>--tag</code> used, or “images of &lt;time&gt;”.</li>
+  <li><code>.kit/state/history</code> appends one line per deploy, failure and rollback.</li>
+  <li>Redeploying identical images does not overwrite <code>previous</code>.</li>
+</ul>
+
+<h3>Pinning</h3>
+<p>Restoring after a failure and <code>kit rollback</code> both write <code>.kit/pinned.yml</code>, a compose override that points every service at its release tag, and start with <code>--pull never</code>. The pin stays until the next deploy removes it. <code>kit status</code> shows <code>pinned: yes</code> while it is in place.</p>
+
+<div class="note"><b class="t">Note</b>While pinned, a manual <code>docker compose -f docker-compose.prod.yml up -d</code> in the app directory would ignore the pin and bring back the images the compose file names. Use <code>kit deploy</code> or <code>kit rollback</code> instead.</div>
+
+<h3>Adopting a live stack</h3>
+<p>On the first kit deploy to a directory where containers are already running, the running images are recorded as the current release, labelled “release running before deploykit”, before anything is pulled. If that first deploy fails its health checks, the stack returns to what was running before the kit touched it.</p>
+
+<h3>What rollback does not restore</h3>
+<p>Env files and the compose file stay as last uploaded; only images change. Database contents and volumes are never touched. To go back to an earlier configuration, revert it in git and deploy.</p>
+
+<!-- ============================ 10 ============================ -->
+<h2><span class="n">Chapter 10</span>Shared VPS and own server</h2>
+<p class="lede">Projects use one compose layout everywhere: public services join an external <code>traefik-public</code> network and route through entrypoint <code>websecure</code> with certificate resolver <code>letsencrypt</code>. Only who provides that Traefik differs.</p>
+
+<figure>
+<svg viewBox="0 0 640 330">
+  <text x="0" y="12" class="cap">SAME PROJECT, TWO KINDS OF SERVER</text>
+  <rect x="0" y="26" width="300" height="236" rx="3" class="b"/>
+  <text x="12" y="46" class="t">Shared VPS</text>
+  <text x="12" y="62" class="s">server: shared</text>
+  <rect x="12" y="76" width="276" height="44" rx="2" class="pd"/>
+  <text x="22" y="94" class="t" style="font-size:10px">Traefik — run by the VPS owner</text>
+  <text x="22" y="109" class="m">:80 :443 · traefik-public</text>
+  <rect x="12" y="136" width="130" height="112" rx="2" class="a"/>
+  <text x="22" y="154" class="t" style="font-size:10px">sample-app</text>
+  <text x="22" y="170" class="m">web  → public</text>
+  <text x="22" y="184" class="m">api  internal</text>
+  <text x="22" y="198" class="m">db   internal</text>
+  <text x="22" y="220" class="s">routers prefixed</text>
+  <text x="22" y="233" class="m">${TRAEFIK_PREFIX}</text>
+  <rect x="158" y="136" width="130" height="112" rx="2" class="p"/>
+  <text x="168" y="154" class="t" style="font-size:10px">other tenant</text>
+  <text x="168" y="170" class="m">web  → public</text>
+  <text x="168" y="184" class="m">…</text>
+
+  <rect x="340" y="26" width="300" height="236" rx="3" class="b"/>
+  <text x="352" y="46" class="t">Own server</text>
+  <text x="352" y="62" class="s">server: own</text>
+  <rect x="352" y="76" width="276" height="44" rx="2" class="g"/>
+  <text x="362" y="94" class="t" style="font-size:10px">Traefik — kit server traefik</text>
+  <text x="362" y="109" class="m">~/apps/traefik · traefik-public</text>
+  <rect x="352" y="136" width="130" height="112" rx="2" class="a"/>
+  <text x="362" y="154" class="t" style="font-size:10px">sample-app</text>
+  <text x="362" y="170" class="m">web  → public</text>
+  <text x="362" y="184" class="m">api  internal</text>
+  <text x="362" y="198" class="m">db   internal</text>
+  <text x="362" y="220" class="s">identical compose</text>
+  <text x="362" y="233" class="s">file and env files</text>
+
+  <path d="M142,290 L498,290" class="la" marker-end="url(#aa)"/>
+  <text x="200" y="282" class="ma">moving: manifest + host + Traefik + deploy</text>
+  <text x="200" y="312" class="s">Volumes (databases, uploads) are copied by you before DNS moves.</text>
+</svg>
+<figcaption><b>FIG 6</b>The project never changes when it moves. The manifest records the server kind; <code>kit server traefik</code> supplies what a shared VPS already had.</figcaption>
+</figure>
+
+<h3>The server-wide Traefik</h3>
+<pre><code>kit server traefik --email you@example.com [--env prod]</code></pre>
+<p>Installs Traefik v3.6 in <code>~/apps/traefik</code> on the environment’s server, creates the <code>traefik-public</code> network if it is missing, and waits for Traefik to report healthy. It listens on ports 80 and 443, redirects HTTP to HTTPS, obtains certificates from Let’s Encrypt with the HTTP challenge, and only routes containers that set <code>traefik.enable=true</code>. Every project on that server shares it.</p>
+<p>It refuses to run for an environment marked <code>shared</code>, for a project with <code>traefik: bundled</code>, and on a server where another container already publishes port 443. Running it again on the same server updates it in place.</p>
+
+<h3>Why routers carry a prefix</h3>
+<p>Traefik names are global on a server. <code>${TRAEFIK_PREFIX}</code> in every router, service and middleware name keeps two projects from overwriting each other’s routes. It costs nothing on an own server and prevents trouble when a project moves onto a shared one.</p>
+
+<h3>Bundled Traefik</h3>
+<p>Older projects may run Traefik inside their own compose file. Declare <code>traefik: bundled</code> for them; the kit then checks that the compose file has a Traefik service and skips the <code>traefik-public</code> preflight. Bundled Traefik owns ports 80 and 443, so it is only allowed on an own server.</p>
+
+<!-- ============================ 11 ============================ -->
+<h2><span class="n">Chapter 11</span>Procedures</h2>
+<p class="lede">Each procedure starts from a clean working tree in the project directory and ends with something you can verify.</p>
+
+<h3>11.1 Adopt a project that is already deployed</h3>
+<ol class="steps">
+  <li>Confirm where it runs: the host, the SSH user and the app directory used by its current deploy workflow.</li>
+  <li><code>kit init --server own --dir apps/&lt;project&gt; --recipient &lt;your age1&gt; --recipient &lt;CI age1&gt;</code> (use <code>--server shared</code> on a shared VPS). Add <code>host:</code> and <code>user:</code> to <code>environments.prod</code> in the manifest, or rely on <code>VPS_*</code> in CI.</li>
+  <li><code>kit env pull</code> — the server’s <code>.env</code> and env files are streamed into sops.</li>
+  <li><code>kit check</code>. Fix every error: set missing variables, or list deliberate gaps under <code>allow_missing</code>. Add <code>match:</code> entries for values the examples say must match.</li>
+  <li><code>kit env diff</code> should report no differences.</li>
+  <li>Commit <code>deploy/</code>, <code>.sops.yaml</code>, <code>.gitignore</code> and the manifest.</li>
+  <li>Replace the deploy job with the reusable workflow (chapter 12) and add the GitHub secrets.</li>
+  <li>Deploy once. The running stack is recorded as the fallback release. Remove the old <code>deploy.sh</code> after this succeeds.</li>
+</ol>
+
+<h3>11.2 Set up a new project</h3>
+<ol class="steps">
+  <li><code>kit init --server own --recipient &lt;you&gt; --recipient &lt;CI&gt;</code></li>
+  <li>For each managed file: <code>kit env edit &lt;file&gt;</code> (starts from the example), or <code>kit env set</code> per variable. Use <code>--generate</code> for internal secrets.</li>
+  <li>Own server, once: <code>kit server traefik --email you@example.com</code>.</li>
+  <li>Point DNS at the server; <code>kit check</code>; commit; deploy.</li>
+</ol>
+
+<h3>11.3 Add a variable</h3>
+<ol class="steps">
+  <li>Add it to the service’s <code>.example</code> with a comment, and to the code that reads it.</li>
+  <li><code>kit check</code> now fails for every environment that lacks it.</li>
+  <li><code>kit env set env/&lt;service&gt;.env NAME</code> for each environment (<code>--env staging</code>), or <code>--generate hex32</code> for an internal secret. If two services share it, add a <code>match:</code> entry first so one command sets both.</li>
+  <li>Commit and deploy.</li>
+</ol>
+
+<h3>11.4 Rotate a secret</h3>
+<ol class="steps">
+  <li>Issue the new value with the provider (or generate one).</li>
+  <li><code>kit env set &lt;file&gt; KEY</code>, commit, deploy.</li>
+  <li>Revoke the old value with the provider once the deploy is healthy.</li>
+</ol>
+
+<h3>11.5 Roll back</h3>
+<ol class="steps">
+  <li><code>kit status</code> — confirm what is current and previous.</li>
+  <li><code>kit rollback</code>, or run the project’s deploy workflow from the Actions tab with action <code>rollback</code>.</li>
+  <li>Fix forward, then deploy normally; the pin is removed.</li>
+</ol>
+
+<h3>11.6 Add a staging environment</h3>
+<ol class="steps">
+  <li><code>kit init --env staging --server shared --recipient &lt;you&gt; --recipient &lt;CI staging&gt;</code></li>
+  <li>Set <code>environments.staging.host</code>/<code>user</code>, or use a GitHub Environment called <code>staging</code> with its own <code>VPS_*</code> secrets.</li>
+  <li>Fill its env files with <code>kit env edit … --env staging</code>; its app directory defaults to <code>apps/&lt;project&gt;-staging</code>.</li>
+  <li>Use a distinct <code>TRAEFIK_PREFIX</code> and domain in staging’s <code>.env</code>.</li>
+</ol>
+
+<h3>11.7 Move a project from a shared VPS to its own server</h3>
+<ol class="steps">
+  <li>Prepare the new server: Docker, the deploy user, its SSH key; connect once so its host key is known.</li>
+  <li><code>kit init --server own</code> records the move; set <code>host</code> (or the <code>VPS_HOST</code> secret) to the new server.</li>
+  <li><code>kit server traefik --email you@example.com</code>.</li>
+  <li>Copy volumes: dump the database on the old server and restore it on the new one; copy upload volumes.</li>
+  <li><code>kit deploy</code> to the new server and check it through its IP or a hosts entry.</li>
+  <li>Switch DNS. Remove the stack from the old server once traffic has moved.</li>
+</ol>
+
+<h3>11.8 Hand a project over to a client</h3>
+<ol class="steps">
+  <li>Add the client’s age key to the environment’s rule in <code>.sops.yaml</code>; run <code>sops updatekeys</code> on each file (chapter 6).</li>
+  <li>When you step away, remove your key and your CI key the same way, and rotate the values you knew.</li>
+</ol>
+
+<!-- ============================ 12 ============================ -->
+<h2><span class="n">Chapter 12</span>GitHub Actions</h2>
+<p class="lede">Build workflows stay exactly as they are. The deploy job becomes a call to deploykit’s reusable workflow, which runs the same commands you run locally.</p>
+
+<figure>
+<svg viewBox="0 0 640 250">
+  <text x="0" y="12" class="cap">FROM PUSH TO SERVER</text>
+  <rect x="0" y="28" width="140" height="56" rx="3" class="b"/>
+  <text x="10" y="48" class="t">backend.yml</text>
+  <text x="10" y="64" class="m">paths: backend/**</text>
+  <text x="10" y="76" class="s">quality → build</text>
+  <rect x="0" y="96" width="140" height="56" rx="3" class="b"/>
+  <text x="10" y="116" class="t">frontend.yml</text>
+  <text x="10" y="132" class="m">paths: frontend/**</text>
+  <text x="10" y="144" class="s">quality → build</text>
+  <rect x="0" y="164" width="140" height="56" rx="3" class="b"/>
+  <text x="10" y="184" class="t">push to compose</text>
+  <text x="10" y="200" class="m">or deploy/** · manual</text>
+  <text x="10" y="212" class="s">no image build needed</text>
+
+  <rect x="176" y="28" width="118" height="56" rx="3" class="p"/>
+  <text x="186" y="48" class="t">GHCR</text>
+  <text x="186" y="64" class="m">:latest :sha-…</text>
+
+  <rect x="176" y="112" width="118" height="80" rx="3" class="b"/>
+  <text x="186" y="132" class="t">deploy.yml</text>
+  <text x="186" y="148" class="s">project’s own</text>
+  <text x="186" y="162" class="m">workflow_call</text>
+  <text x="186" y="176" class="m">push · dispatch</text>
+
+  <rect x="330" y="96" width="160" height="112" rx="3" class="a"/>
+  <text x="340" y="116" class="t">deploykit deploy.yml@v2</text>
+  <text x="340" y="134" class="m">checkout kit (deploy key)</text>
+  <text x="340" y="148" class="m">install yq + sops</text>
+  <text x="340" y="162" class="m">known_hosts + ssh-agent</text>
+  <text x="340" y="176" class="m">kit check</text>
+  <text x="340" y="190" class="m">kit deploy | rollback</text>
+
+  <rect x="526" y="112" width="114" height="80" rx="3" class="b"/>
+  <text x="536" y="132" class="t">Server</text>
+  <text x="536" y="148" class="m">remote.sh</text>
+  <text x="536" y="162" class="s">pulls from GHCR</text>
+
+  <line x1="140" y1="52" x2="172" y2="52" class="ln" marker-end="url(#ah)"/>
+  <line x1="140" y1="122" x2="172" y2="140" class="ln" marker-end="url(#ah)"/>
+  <line x1="140" y1="56" x2="172" y2="130" class="ln" marker-end="url(#ah)"/>
+  <line x1="140" y1="192" x2="172" y2="170" class="ln" marker-end="url(#ah)"/>
+  <line x1="294" y1="152" x2="326" y2="152" class="ln" marker-end="url(#ah)"/>
+  <line x1="490" y1="152" x2="522" y2="152" class="la" marker-end="url(#aa)"/>
+  <path d="M583,112 C583,60 400,56 298,56" class="ld" marker-end="url(#ah)"/>
+  <text x="420" y="50" class="s">docker pull</text>
+</svg>
+<figcaption><b>FIG 7</b>Each service’s workflow deploys after its own image is pushed. Deploys of one repository and environment are queued, never run in parallel.</figcaption>
+</figure>
+
+<h3>The project’s deploy workflow</h3>
+<pre><code>name: deploy
+on:
+  workflow_call:
+  push:
+    branches: [main]
+    paths: [docker-compose.prod.yml, deploy/**]
+  workflow_dispatch:
+    inputs:
+      action: { type: choice, options: [deploy, rollback], default: deploy }
+
+jobs:
+  deploy:
+    permissions: { contents: read, packages: read }
+    uses: alexisselorm/deploykit/.github/workflows/deploy.yml@v2
+    with:
+      action: ${{ inputs.action || 'deploy' }}
+      environment: prod
+      kit-ref: v2
+    secrets: inherit</code></pre>
+
+<h3>Inputs</h3>
+<table class="keep">
+  <thead><tr><th style="width:20%">Input</th><th style="width:16%">Default</th><th>Meaning</th></tr></thead>
+  <tr><td><code>action</code></td><td><code>deploy</code></td><td><code>deploy</code> or <code>rollback</code>.</td></tr>
+  <tr><td><code>tag</code></td><td>empty</td><td>Passed as <code>--tag</code>. Leave empty for per-service builds.</td></tr>
+  <tr><td><code>environment</code></td><td><code>prod</code></td><td>Kit environment and the GitHub Environment the job runs in.</td></tr>
+  <tr><td><code>kit-ref</code></td><td><code>v2</code></td><td>Version of the kit to run. Keep equal to the ref in <code>uses:</code>.</td></tr>
+</table>
+
+<h3>Secrets</h3>
+<table class="keep">
+  <thead><tr><th style="width:30%">Secret</th><th>Purpose</th></tr></thead>
+  <tr><td><code>DEPLOYKIT_SSH_KEY</code></td><td>Private half of deploykit’s read-only deploy key; lets the job check out the private kit</td></tr>
+  <tr><td><code>SOPS_AGE_KEY</code></td><td>The CI age private key for this project</td></tr>
+  <tr><td><code>VPS_SSH_KEY</code></td><td>Private key of the server’s deploy user</td></tr>
+  <tr><td><code>VPS_KNOWN_HOSTS</code></td><td>Output of <code>ssh-keyscan -p &lt;port&gt; &lt;host&gt;</code>, captured once from a trusted network</td></tr>
+  <tr><td><code>VPS_HOST</code>, <code>VPS_USER</code> or <code>VPS_USERNAME</code>, <code>VPS_PORT</code></td><td>Target; optional when the manifest has <code>host</code>/<code>user</code>/<code>port</code></td></tr>
+</table>
+<p>Secrets defined on a GitHub Environment named after the kit environment override repository secrets, and that Environment’s protection rules (required reviewers, branch restrictions) apply to every deploy.</p>
+
+<h3>Access to the private kit</h3>
+<p>deploykit’s Actions access is set to “accessible from repositories owned by the user”, so your repositories may call its workflow. The workflow then checks out the kit’s code with <code>DEPLOYKIT_SSH_KEY</code>, because a calling repository’s <code>GITHUB_TOKEN</code> cannot read another private repository. Repositories under other accounts cannot use the workflow.</p>
+<pre><code>ssh-keygen -t ed25519 -N '' -C deploykit-ci -f deploykit-ci
+gh repo deploy-key add deploykit-ci.pub -R alexisselorm/deploykit -t deploykit-ci
+gh secret set DEPLOYKIT_SSH_KEY -R &lt;owner&gt;/&lt;project&gt; &lt; deploykit-ci</code></pre>
+
+<!-- ============================ 13 ============================ -->
+<h2><span class="n">Chapter 13</span>Command reference</h2>
+<p class="lede">Every command accepts <code>--env ENV</code> (also <code>-e</code> or <code>--env=ENV</code>), defaulting to <code>prod</code>, and a leading <code>-C DIR</code> to run against another project directory.</p>
+
+<table>
+  <thead><tr><th style="width:33%">Command</th><th>Does</th><th style="width:14%">Connects</th></tr></thead>
+  <tr><td><code>kit init</code><br><span class="mono" style="font-size:7.6pt;color:#6b7178">--server own|shared<br>--recipient AGE (repeat)<br>--dir DIR · --project NAME</span></td><td>Creates the manifest (new project: needs <code>--server</code> and a recipient; detects bundled Traefik and the project name), adds or updates an environment, writes its <code>.sops.yaml</code> rule, fixes <code>.gitignore</code>. Changing <code>--server</code> on an existing environment records a move.</td><td>no</td></tr>
+  <tr><td><code>kit check</code></td><td>Validates manifest, compose, env files against examples, match entries and git hygiene. Exit 1 on errors.</td><td>no</td></tr>
+  <tr><td><code>kit render [--out DIR]</code></td><td>Checks, then writes the decrypted bundle to <code>.kit/render/&lt;env&gt;</code> or an empty <code>DIR</code>.</td><td>no</td></tr>
+  <tr><td><code>kit deploy [--tag TAG]</code></td><td>Check, render, upload, deploy; restores the current release if unhealthy.</td><td>yes</td></tr>
+  <tr><td><code>kit rollback</code></td><td>Runs the previous release, pinned; swaps current and previous.</td><td>yes</td></tr>
+  <tr><td><code>kit status</code></td><td>Prints app, server kind, current and previous release, pin state, containers and recent history.</td><td>yes</td></tr>
+  <tr><td><code>kit env pull [--force]</code></td><td>Encrypts the server’s env files into <code>deploy/&lt;env&gt;/</code>.</td><td>yes</td></tr>
+  <tr><td><code>kit env import DIR</code></td><td>Encrypts env files from a local copy of the app directory.</td><td>no</td></tr>
+  <tr><td><code>kit env diff</code></td><td>Key-level comparison of repository and server. Exit 1 on differences.</td><td>yes</td></tr>
+  <tr><td><code>kit env list</code></td><td>Keys per file against the example.</td><td>no</td></tr>
+  <tr><td><code>kit env set FILE KEY</code><br><span class="mono" style="font-size:7.6pt;color:#6b7178">[--generate hex32|hex64|base64-32]</span></td><td>Sets one value (and its match partners).</td><td>no</td></tr>
+  <tr><td><code>kit env edit FILE</code></td><td>Edits a decrypted file in <code>$EDITOR</code>.</td><td>no</td></tr>
+  <tr><td><code>kit server traefik --email ADDR</code></td><td>Installs or updates the server-wide Traefik on an own server.</td><td>yes</td></tr>
+  <tr><td><code>kit version</code>, <code>kit help</code></td><td>Version, usage.</td><td>no</td></tr>
+</table>
+
+<h3>Environment variables</h3>
+<table class="keep">
+  <thead><tr><th style="width:30%">Variable</th><th>Effect</th></tr></thead>
+  <tr><td><code>VPS_HOST</code>, <code>VPS_USER</code>, <code>VPS_USERNAME</code>, <code>VPS_PORT</code></td><td>Override the environment’s <code>host</code>, <code>user</code>, <code>port</code></td></tr>
+  <tr><td><code>SOPS_AGE_KEY</code>, <code>SOPS_AGE_KEY_FILE</code></td><td>Where sops finds the private key (default <code>~/.config/sops/age/keys.txt</code>)</td></tr>
+  <tr><td><code>KIT_SSH_OPTS</code></td><td>Extra options for every <code>ssh</code> call</td></tr>
+  <tr><td><code>KIT_REGISTRY_TOKEN</code>, <code>KIT_REGISTRY_USER</code>, <code>KIT_REGISTRY</code></td><td>Log the server in to a private registry for this deploy (default <code>ghcr.io</code>); the token travels over the SSH session’s stdin and is logged out afterwards</td></tr>
+  <tr><td><code>EDITOR</code></td><td>Editor for <code>kit env edit</code></td></tr>
+</table>
+
+<!-- ============================ 14 ============================ -->
+<h2><span class="n">Chapter 14</span>Troubleshooting</h2>
+<p class="lede">Messages are listed as the kit prints them, grouped by where they come from.</p>
+
+<table>
+  <thead><tr><th style="width:38%">Message</th><th style="width:28%">Cause</th><th>Fix</th></tr></thead>
+  <tr><td><code>not set up for deploykit yet</code></td><td>No manifest in this directory</td><td>Run from the project root, or <code>kit init</code></td></tr>
+  <tr><td><code>has no environments.staging</code></td><td>Environment not defined</td><td><code>kit init --env staging --server …</code></td></tr>
+  <tr><td><code>deploy/prod/env/x.env.sops is missing</code></td><td>The compose file reads an env file production lacks</td><td><code>kit env pull</code> or <code>kit env edit env/x.env</code></td></tr>
+  <tr><td><code>KEY is in env/x.env.example but not in prod’s env/x.env</code></td><td>Variable documented but not set</td><td><code>kit env set</code>, or <code>allow_missing</code></td></tr>
+  <tr><td><code>… differs from … (listed together under match)</code></td><td>Matched values drifted</td><td><code>kit env set</code> on either key</td></tr>
+  <tr><td><code>… is gitignored, so it would never be committed</code></td><td>A broad ignore rule hides <code>deploy/</code></td><td>Add <code>!deploy/**</code> to <code>.gitignore</code></td></tr>
+  <tr><td><code>could not decrypt …</code></td><td>No age key, or not a recipient</td><td>Check <code>SOPS_AGE_KEY</code>/key file; ask a recipient to add you</td></tr>
+  <tr><td><code>no server for prod</code></td><td>No host in manifest or <code>VPS_HOST</code></td><td>Set <code>environments.prod.host</code></td></tr>
+  <tr><td><code>Host key verification failed</code></td><td>Server unknown to SSH, or its key changed</td><td>Verify the server, then connect once by hand; in CI update <code>VPS_KNOWN_HOSTS</code></td></tr>
+  <tr><td><code>--tag … has no effect</code></td><td>Compose never uses <code>${IMAGE_TAG}</code></td><td>Deploy without <code>--tag</code></td></tr>
+  <tr><td><code>another deploy or rollback … is running</code></td><td>Lock held on the server</td><td>Wait; check <code>kit status</code></td></tr>
+  <tr><td><code>traefik-public network does not exist … kit server traefik</code></td><td>Own server without Traefik</td><td><code>kit server traefik --email …</code></td></tr>
+  <tr><td><code>… shared server; its Traefik is missing</code></td><td>Shared VPS lost its Traefik</td><td>Contact the VPS owner</td></tr>
+  <tr><td><code>docker login to ghcr.io failed</code></td><td>Token lacks <code>packages: read</code></td><td>Grant it in the calling job</td></tr>
+  <tr><td><code>migration failed in api</code></td><td>Migration command failed</td><td>Old release still serving; fix and redeploy</td></tr>
+  <tr><td><code>deploy of … failed; restored …</code></td><td>Health checks failed or timed out</td><td>Read the printed logs; fix; redeploy</td></tr>
+  <tr><td><code>no earlier release to roll back to</code></td><td>First deploy to an empty server failed</td><td>Fix the cause; nothing was running before</td></tr>
+  <tr><td><code>no previous release recorded</code></td><td>Only one release exists</td><td>Nothing to roll back to</td></tr>
+  <tr><td><code>already publishes port 443</code></td><td>Another proxy runs on the server</td><td>Remove it, or keep using it and mark the project <code>bundled</code></td></tr>
+</table>
+
+<h3>Useful inspection</h3>
+<pre><code>kit status                                   <span class="c"># release state, containers, recent history</span>
+kit env diff                                 <span class="c"># what differs between repo and server</span>
+ssh deploy@host 'cat apps/sample-app/.kit/state/history'
+ssh deploy@host 'cd apps/sample-app &amp;&amp; docker compose -f docker-compose.prod.yml logs --tail=100 api'</code></pre>
+
+<!-- ============================ 15 ============================ -->
+<h2><span class="n">Chapter 15</span>Limits and safety notes</h2>
+<p class="lede">Knowing what the kit does not do is part of operating it safely.</p>
+
+<table>
+  <thead><tr><th style="width:32%">Limit</th><th>What to do about it</th></tr></thead>
+  <tr><td>Rollback restores images only</td><td>Revert configuration in git and deploy. Keep migrations backward compatible.</td></tr>
+  <tr><td>Volumes and databases are never copied or backed up</td><td>Back them up on the server on a schedule; copy them yourself when moving servers.</td></tr>
+  <tr><td>Server identity rests on SSH host keys</td><td>Accept host keys deliberately; capture <code>VPS_KNOWN_HOSTS</code> from a trusted network.</td></tr>
+  <tr><td><code>VPS_*</code> in your shell override every project</td><td>Keep targets in the manifest; check the printed target and <code>kit status</code>.</td></tr>
+  <tr><td>No confirmation prompt before deploying</td><td>Protect production with GitHub Environment reviewers when a second pair of eyes is required.</td></tr>
+  <tr><td>Plaintext env files exist on the server</td><td>They are mode 600 in the deploy user’s home, as compose needs them. Limit who can log in as that user.</td></tr>
+  <tr><td>Removing a recipient does not un-share old values</td><td>Rotate secrets after access is withdrawn.</td></tr>
+  <tr><td>Blank lines in env files are not preserved</td><td>Cosmetic; comments and order are kept.</td></tr>
+  <tr><td>Manual <code>docker compose up</code> ignores a rollback pin</td><td>Use <code>kit deploy</code> or <code>kit rollback</code>.</td></tr>
+  <tr><td>Structural compose changes (network subnets) may need <code>down</code></td><td>The kit never runs <code>down</code>. Do it by hand in the app directory, then deploy.</td></tr>
+</table>
+
+<!-- ============================ APPENDIX ============================ -->
+<h2><span class="n">Appendix</span>Server layout and working without the kit</h2>
+<p class="lede">Everything the kit writes on a server is plain files in the app directory. Nothing is hidden elsewhere.</p>
+
+<pre><code>~/apps/sample-app/
+├── docker-compose.prod.yml
+├── .env                      <span class="c">600, from deploy/prod/.env.sops</span>
+├── env/
+│   ├── api.env               <span class="c">600</span>
+│   ├── worker.env            <span class="c">600</span>
+│   └── db.env                <span class="c">600</span>
+└── .kit/
+    ├── remote.sh             <span class="c">server half of the kit, replaced every deploy</span>
+    ├── plan.env              <span class="c">app, env, server kind, compose file, timeout</span>
+    ├── migrations            <span class="c">service &lt;TAB&gt; command, one per line</span>
+    ├── pinned.yml            <span class="c">only while rolled back</span>
+    ├── lock
+    └── state/
+        ├── current           <span class="c">label of the running release</span>
+        ├── previous
+        └── history
+
+~/apps/traefik/               <span class="c">own servers only</span>
+├── docker-compose.yml
+└── .env                      <span class="c">ACME_EMAIL</span>
+
+docker images: deploykit/sample-app:&lt;service&gt;-current, -previous</code></pre>
+
+<h3>Deploying by hand</h3>
+<p>Nothing in the repository depends on the kit to be usable. If it is ever unavailable:</p>
+<pre><code>sops decrypt --input-type dotenv --output-type dotenv deploy/prod/.env.sops > /tmp/b/.env
+sops decrypt --input-type dotenv --output-type dotenv deploy/prod/env/api.env.sops > /tmp/b/env/api.env
+<span class="c"># …each env file, then copy /tmp/b and the compose file to the app directory:</span>
+scp -r /tmp/b/. docker-compose.prod.yml deploy@host:apps/sample-app/
+ssh deploy@host 'cd apps/sample-app &amp;&amp; docker compose -f docker-compose.prod.yml up -d --wait'
+rm -rf /tmp/b</code></pre>
+
+<h3>Versioning</h3>
+<p>Releases are tagged <code>vMAJOR.MINOR.PATCH</code>, with a moving major tag (<code>v2</code>) that projects reference. A change that requires editing manifests raises the manifest <code>version</code> and the major tag; projects move when they choose to.</p>
+
+</body>
+</html>
