@@ -1,180 +1,191 @@
 # deploykit
 
-Deploys docker-compose projects to VPSs behind Traefik (shared or solo), with secrets kept
-encrypted in each project's repo. A project opts in by following the contract below; the kit
-knows nothing about any project's stack.
+Deploys docker-compose projects laid out the way `/dockerize` lays them out: a root `.env`
+and `env/<service>.env` files next to `docker-compose.prod.yml`, one app directory per project
+on the server, Traefik in front. The kit keeps each environment's env files encrypted in the
+repo, replaces `deploy.sh`, and adds release tracking with rollback. The same project deploys
+unchanged to a shared VPS or to its own server.
 
 ## Install
 
 ```bash
 git clone git@github.com:alexisselorm/deploykit.git ~/.deploykit
-scripts/install-deps.sh            # pinned yq + sops into ~/.local/bin
-sudo apt install age               # or brew install age
+~/.deploykit/scripts/install-deps.sh     # pinned yq + sops into ~/.local/bin
+sudo apt install age                     # or brew install age
 ln -s ~/.deploykit/bin/kit ~/.local/bin/kit
+mkdir -p ~/.config/sops/age && age-keygen -o ~/.config/sops/age/keys.txt   # once per machine
 ```
 
 Requires bash 4+. The server needs only bash, `docker compose` and `flock`.
 
-## Project contract
+## What a project has
 
 ```
+docker-compose.prod.yml
+.env.example                  # compose-level variables, documented
+env/<service>.env.example     # one per env_file in the compose file
 deploy/manifest.yml
-deploy/secrets.<env>.sops.yaml     # one per environment, committed
-.sops.yaml                         # age recipients per environment, committed
-docker-compose.prod.yml            # project root
-**/*.env.tmpl                      # committed; rendered files are gitignored
+deploy/<env>/.env.sops        # the server's .env, values encrypted
+deploy/<env>/env/<service>.env.sops
+.sops.yaml                    # who can decrypt each environment
 ```
+
+The env files the kit manages are `.env` plus every `env_file` in the compose file. Each one
+is stored exactly as the server reads it (comments, quotes, `$$`), with only the values
+encrypted, so variable names stay readable in reviews and to `kit check` without the key.
 
 ```yaml
-version: 1
-project: sample-app                # lowercase letters, digits, _ and -
-mode: shared                       # shared: external traefik-public network; solo: own Traefik
-compose: docker-compose.prod.yml   # default
+version: 2
+project: sample-app               # names release tags on the server
+compose: docker-compose.prod.yml
+traefik: external                 # external: joins traefik-public | bundled: compose runs Traefik
 
-templates:                         # rendered to the same path without .tmpl
-  - .env.tmpl
-  - env/api.env.tmpl
-files:                             # shipped verbatim, e.g. traefik/traefik.yml in solo mode
-  - traefik/traefik.yml
-migrate:                           # run in order via `compose run <service> sh -c <command>`
+migrate:                          # optional; for images that don't migrate at startup
   - service: api
     command: node dist/migrate.js
 
-secrets:
-  SERVICE_TOKEN: { generate: hex32 }       # hex32 | hex64 | base64-32
-  SMTP_PASSWORD: { required: true }
-  S3_BUCKET: { optional: true }            # may be empty or absent
+match:                            # values that must be identical across files
+  - [env/api.env:INTERNAL_TOKEN, env/worker.env:API_AUTH_TOKEN]
+allow_missing:                    # documented in an .example, deliberately unset in prod
+  - env/api.env:PUBLIC_SITE_URL
+files: []                         # extra files shipped verbatim
+env_files: []                     # extra env files the compose file doesn't name
 
-deploy:
-  dir: apps/sample-app             # prod server directory; default apps/<project>
-  wait_timeout: 120
-
-environments:                      # optional; VPS_HOST / VPS_USER / VPS_PORT override
-  prod: { host: 203.0.113.10, user: deploy, port: 22 }
-  staging: { dir: apps/sample-app-staging }  # default apps/<project>-<env>
+environments:
+  prod:
+    server: own                   # own | shared
+    dir: apps/sample-app          # default apps/<project>; where the stack already runs
+    host: 203.0.113.10            # optional; VPS_HOST / VPS_USER / VPS_PORT override
+    user: deploy
 ```
 
-The server directory is relative to the deploy user's home (or absolute). Compose names the
-stack after that directory, as a manual `docker compose` there would, so point `dir` at
-wherever a project already runs; otherwise fixed `container_name`s collide with the old stack.
+`dir` must be where a live stack already runs: compose names the project after that
+directory, and `container_name`s collide if it changes.
 
-Templates use `${NAME}` only, unquoted. Every name must be declared under `secrets` or be a
-builtin: `KIT_PROJECT`, `KIT_ENV`, `KIT_APP` (`project` for prod, `project-env` otherwise).
-One secret can appear in any number of templates under any variable names.
-
-The secrets file holds every per-environment value, secret or not (domains, too), so a
-project has one place to look.
-
-See [examples/sample-app](examples/sample-app) for a complete shared-mode project.
-
-## Secrets
+## Setting a project up
 
 ```bash
-age-keygen -o ~/.config/sops/age/keys.txt           # once per machine; sops reads it from there
-kit secrets init --recipient <your age1...> --recipient <ci age1...>
-kit secrets fill                                    # generates missing `generate` secrets
-kit secrets set SMTP_PASSWORD                       # prompts, or reads stdin
-kit secrets list                                    # works without the private key
-kit secrets edit
-kit secrets import server.env --rename POSTGRES_PASSWORD=DB_PASSWORD
-kit check                                           # no private key needed
+kit init --server own --recipient <your age1...> --recipient <ci age1...>
+kit env pull                  # encrypt the live server's env files straight into deploy/prod/
+kit check                     # compares every env file with its .example
+git add deploy .sops.yaml .gitignore && git commit
 ```
 
-`fill` runs on your machine and the result is committed; CI never generates secrets, so a
-value does not change between deploys.
+`env pull` streams each file from the server into sops, so no plaintext copy lands on disk.
+For a project that has never been deployed, `kit env edit env/api.env` starts from the
+`.example`. `init` also un-ignores `deploy/` if a broad `.env.*` rule would hide the
+encrypted files, and ignores `.kit/`.
 
-Values must be single-line, without leading/trailing whitespace, not start with a quote and
-not contain whitespace followed by `#`. `set` refuses anything else, because compose would
-silently alter it. `$` is fine; the kit escapes it.
+## Day to day
 
-`import` sets every declared key found in an env file, parsed the way compose parses
-`env_file` (quotes, inline comments, `$$`), and lists the keys it skipped as undeclared.
+```bash
+kit check                                      # e.g. a variable added to .example but not to prod
+kit env set env/api.env STRIPE_KEY             # value from stdin or prompt
+kit env set env/api.env INTERNAL_TOKEN --generate hex32   # also sets every match partner
+kit env edit env/api.env
+kit env list                                   # keys per file vs its .example
+kit env diff                                   # repo vs server, key names only
+```
 
-Keys per client: give each client project its own CI key, and add the client's key as a
-recipient if they should be able to decrypt. To hand a project over or rotate keys, edit
-`.sops.yaml` and run `sops updatekeys deploy/secrets.<env>.sops.yaml`.
+`env set` writes values the way compose reads them (`$` becomes `$$`) and refuses values
+compose would change: line breaks, edge whitespace, a leading quote, whitespace before `#`.
 
 ## Deploying
 
 ```bash
-kit deploy [--tag sha-1a2b3c4] [--env staging]
+kit deploy [--tag TAG] [--env staging]
 kit rollback
 kit status
 ```
 
-A deploy renders into a temp dir, uploads it to the server directory (files mode 600), then
-on the server: pulls, runs migrations, `docker compose up -d --wait`. `--tag` sets
-`IMAGE_TAG`; without it the compose file decides, e.g. `:latest` from per-service builds.
+A deploy decrypts the env files into a temp dir, uploads them with the compose file to the
+app directory (mode 600), then on the server: pulls, runs migrations, and `docker compose up
+-d --wait` without `down`, so unchanged services keep running. `--tag` sets `IMAGE_TAG`;
+without it the compose file decides, e.g. `latest` from per-service builds.
 
 A release is the exact set of images that came up healthy, kept on the server as local tags
-`deploykit/<app>:<service>-current` and `-previous`. If health checks fail, the kit restarts
-the `current` images and exits non-zero; `kit rollback` switches to `previous`. Either pins
-images through `.kit/pinned.yml` until the next deploy. Only images roll back; env files and
-the compose file stay as last uploaded. A failed migration stops before any container is
-touched.
+`deploykit/<app>:<service>-current` and `-previous`. If health checks fail the kit restarts
+the current images and exits non-zero; `kit rollback` switches to the previous ones. Either
+pins images through `.kit/pinned.yml` until the next deploy. Only images roll back; env files
+and the compose file stay as last uploaded. The first deploy of a stack that is already
+running records it as the release to fall back to.
 
-The first deploy of a stack that is already running records it as the release to fall back
-to, so adopting the kit on a live project is safe.
+Migrations must stay compatible with the previous release: a rollback runs the old code
+against the migrated database.
 
-Migrations must stay compatible with the previous release: an automatic rollback runs the old
-code against the already-migrated database.
+## Shared VPS and own server
 
-Private registries: set `KIT_REGISTRY_TOKEN` and `KIT_REGISTRY_USER` (and `KIT_REGISTRY`,
-default `ghcr.io`). The token reaches the server over the SSH session's stdin and is logged
-out after the run.
+Projects use the same compose layout on both: services join the external `traefik-public`
+network and route with entrypoint `websecure` and certresolver `letsencrypt`. On a shared VPS
+someone else runs that Traefik. On an own server the kit installs it once:
 
-### From GitHub Actions
+```bash
+kit server traefik --email you@example.com
+```
 
-Replace a project's deploy job with a call to
-`alexisselorm/deploykit/.github/workflows/deploy.yml@v1` and `secrets: inherit`; build
-workflows stay as they are. Pass `tag` only if every image is built with that tag on every
-run ([example](examples/sample-app/.github/workflows/build-and-deploy.yml)). Keep `kit-ref`
-equal to the ref in `uses:`.
+It refuses on a shared server or when something already serves port 443. Moving a project
+from a shared VPS to its own server:
 
-Repository or environment secrets:
+```bash
+kit init --server own --dir apps/<project>     # records the move in the manifest
+# point VPS_HOST (or environments.prod.host) and DNS at the new server
+kit server traefik --email you@example.com
+kit deploy
+```
+
+Volumes (databases, uploads) do not move with it; copy them before switching DNS.
+
+`traefik: bundled` is for projects whose compose file runs its own Traefik; they need an own
+server.
+
+## From GitHub Actions
+
+Build workflows stay as they are. The deploy job becomes:
+
+```yaml
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    permissions:
+      contents: read
+      packages: read
+    uses: alexisselorm/deploykit/.github/workflows/deploy.yml@v2
+    with:
+      environment: prod
+      kit-ref: v2
+    secrets: inherit
+```
+
+It also takes `action: rollback` and an optional `tag`. Deploys are serialised per repository
+and environment. See [examples/sample-app](examples/sample-app) for per-service workflows
+calling a shared `deploy.yml`.
 
 | Secret | |
 |---|---|
 | `DEPLOYKIT_SSH_KEY` | private half of deploykit's read-only deploy key |
-| `SOPS_AGE_KEY` | CI's age private key (`AGE-SECRET-KEY-...`) |
+| `SOPS_AGE_KEY` | CI's age private key |
 | `VPS_SSH_KEY` | private key for the deploy user |
 | `VPS_KNOWN_HOSTS` | output of `ssh-keyscan -p <port> <host>`, captured once |
-| `VPS_HOST`, `VPS_USER` (or `VPS_USERNAME`), `VPS_PORT` | optional if `environments` in the manifest has them |
+| `VPS_HOST`, `VPS_USER` or `VPS_USERNAME`, `VPS_PORT` | optional if the manifest has them |
 
 The deploy job runs in the GitHub Environment named after the kit environment, so approval
-rules and client-specific secrets go there. The caller job must grant `packages: read`.
+rules and client-specific secrets can live there.
 
-This repository is private. Repositories owned by the same account can call the workflow
-(Settings → Actions → Access is set to "user"); client repositories under other accounts
-cannot. The workflow checks out the kit with `DEPLOYKIT_SSH_KEY`, because a caller's
-`GITHUB_TOKEN` cannot read another private repository:
+This repository is private. Repositories owned by the same account can call its workflow
+(Settings → Actions → Access: "user"), and check out the kit with a read-only deploy key:
 
 ```bash
 ssh-keygen -t ed25519 -N '' -C deploykit-ci -f deploykit-ci
-gh repo deploy-key add deploykit-ci.pub -R alexisselorm/deploykit -t deploykit-ci   # read-only
-gh secret set DEPLOYKIT_SSH_KEY -R <owner>/<project> < deploykit-ci                 # per project
+gh repo deploy-key add deploykit-ci.pub -R alexisselorm/deploykit -t deploykit-ci
+gh secret set DEPLOYKIT_SSH_KEY -R <owner>/<project> < deploykit-ci
 ```
-
-## Adopting a live project
-
-```bash
-scp server:<dir>/.env server:<dir>/env/*.env /tmp/import/      # production values
-kit secrets init --recipient <you> --recipient <ci>
-kit secrets import /tmp/import/.env                             # repeat per file, --rename as needed
-kit secrets fill && kit check && rm -r /tmp/import
-kit render && diff <(ssh server cat <dir>/env/api.env) .kit/render/prod/env/api.env
-```
-
-The diff should show only comments and ordering before the first `kit deploy`.
 
 ## Without the kit
 
-Nothing here is proprietary. To deploy by hand:
-
 ```bash
-sops decrypt deploy/secrets.prod.sops.yaml     # read values
-# write each *.env.tmpl to its .env with those values ($ as $$), copy to the server, then:
-docker compose -f docker-compose.prod.yml up -d --wait       # from the server directory
+sops decrypt --input-type dotenv --output-type dotenv deploy/prod/env/api.env.sops > env/api.env
+# copy .env, env/*.env and the compose file to the server directory, then there:
+docker compose -f docker-compose.prod.yml up -d --wait
 ```
 
 ## Development
@@ -184,5 +195,5 @@ shellcheck -x bin/kit remote/remote.sh scripts/install-deps.sh tests/helpers.bas
 bats tests/
 ```
 
-Deploy tests run the real remote script through `ssh` and `docker` shims. Breaking changes to
-the manifest bump `version`; releases are tagged `v1`, `v1.x.y`.
+Deploy tests run the real remote script through `ssh` and `docker` stand-ins. Breaking
+changes bump the manifest `version` and the major tag (`v2`).

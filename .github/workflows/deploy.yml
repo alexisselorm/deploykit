@@ -18,7 +18,7 @@ on:
       kit-ref:
         description: deploykit ref to run; keep it equal to the ref in your `uses:` line
         type: string
-        default: v1
+        default: v2
 
 jobs:
   run:
