@@ -13,6 +13,7 @@ SOPS_VERSION=v3.13.3
 AGE_VERSION=v1.3.2
 SHELLCHECK_VERSION=v0.11.0
 BATS_VERSION=v1.14.0
+PARALLEL_VERSION=20260922
 
 case $(uname -sm) in
   "Linux x86_64")
@@ -70,4 +71,11 @@ tar -xzf "$tmp" -C "$DEST/bats-core" --strip-components=1
 rm -f "$tmp"
 ln -sf bats-core/bin/bats "$DEST/bats"
 
-echo "installed age $AGE_VERSION, shellcheck $SHELLCHECK_VERSION and bats $BATS_VERSION into $DEST"
+# bats --jobs needs GNU parallel. Checksum of the release whose GPG signature by Ole Tange
+# (CDA0 1A42 08C4 F745 0610 7E7B D1AB 4516 8888 8888) was verified when it was pinned.
+tmp=$(download "https://ftp.gnu.org/gnu/parallel/parallel-$PARALLEL_VERSION.tar.bz2" \
+  54837e9e8c16134a3c2e95f91c5fe2f7893d4cc89f252b26735713ceca866387 parallel)
+tar -xjf "$tmp" -C "$DEST" --strip-components=2 "parallel-$PARALLEL_VERSION/src/parallel"
+rm -f "$tmp"
+
+echo "installed age $AGE_VERSION, shellcheck $SHELLCHECK_VERSION, bats $BATS_VERSION and parallel $PARALLEL_VERSION into $DEST"

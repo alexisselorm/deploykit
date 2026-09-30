@@ -228,8 +228,9 @@ docker compose -f docker-compose.prod.yml up -d --wait
 ## Development
 
 ```bash
+scripts/install-deps.sh --dev ~/.local/bin     # pinned yq, sops, age, shellcheck, bats, parallel
 shellcheck -x bin/kit remote/remote.sh scripts/install-deps.sh tests/helpers.bash
-bats tests/
+bats --jobs 8 tests/
 ```
 
 Deploy tests run the real remote script through `ssh` and `docker` stand-ins. Breaking

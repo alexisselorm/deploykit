@@ -33,5 +33,6 @@ jobs:
       - name: Shellcheck
         run: shellcheck -x bin/kit remote/remote.sh scripts/install-deps.sh tests/helpers.bash
 
+      # Tests mostly wait on subprocesses, so twice the core count keeps the runner busy.
       - name: Tests
-        run: bats tests/
+        run: bats --jobs "$(( $(nproc) * 2 ))" tests/
