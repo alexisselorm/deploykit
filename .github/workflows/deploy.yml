@@ -8,7 +8,7 @@ on:
         type: string
         default: deploy
       tag:
-        description: Image tag to deploy, e.g. sha-1a2b3c4 (required for deploy)
+        description: Sets IMAGE_TAG, e.g. sha-1a2b3c4; empty deploys whatever the compose file names
         type: string
         default: ""
       environment:
@@ -80,13 +80,13 @@ jobs:
           KIT_ENV: ${{ inputs.environment }}
           SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
           VPS_HOST: ${{ secrets.VPS_HOST }}
-          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_USER: ${{ secrets.VPS_USER || secrets.VPS_USERNAME }}
           VPS_PORT: ${{ secrets.VPS_PORT }}
           KIT_REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           KIT_REGISTRY_USER: ${{ github.actor }}
         run: |
           case "$ACTION" in
-            deploy) .deploykit/bin/kit deploy --env "$KIT_ENV" --tag "$TAG" ;;
+            deploy) .deploykit/bin/kit deploy --env "$KIT_ENV" ${TAG:+--tag "$TAG"} ;;
             rollback) .deploykit/bin/kit rollback --env "$KIT_ENV" ;;
             *) echo "::error::action must be deploy or rollback, got '$ACTION'"; exit 1 ;;
           esac
