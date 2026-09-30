@@ -60,98 +60,6 @@ setup() {
   grep -q '^IMAGE_TAG=sha-aaa .* run --rm' "$DOCKER_LOG"
 }
 
-@test "second deploy keeps the first as previous" {
-  kit deploy --tag sha-aaa
-  kit deploy --tag sha-bbb
-  [ "$(remote_state current)" = sha-bbb ]
-  [ "$(remote_state previous)" = sha-aaa ]
-  [ "$(release api previous)" = id-sha-aaa-api ]
-}
-
-@test "redeploying identical images does not overwrite previous" {
-  kit deploy --tag sha-aaa
-  kit deploy --tag sha-bbb
-  kit deploy --tag sha-bbb
-  [ "$(remote_state previous)" = sha-aaa ]
-  [ "$(release api previous)" = id-sha-aaa-api ]
-}
-
-@test "unhealthy deploy restores the exact images that were running" {
-  kit deploy --tag sha-aaa
-  FAIL_BUILD=sha-bad run kit deploy --tag sha-bad
-  [ "$status" -ne 0 ]
-  [[ $output == *"restored sha-aaa"* ]]
-  [ "$(running api)" = id-sha-aaa-api ]
-  [ "$(running db)" = id-sha-aaa-db ]
-  [ "$(remote_state current)" = sha-aaa ]
-}
-
-@test "per-service builds: rollback restores only what changed" {
-  FAKE_BUILD=b1 kit deploy
-  FAKE_BUILD=b1 FAKE_BUILD_api=b2 kit deploy
-  [ "$(running api)" = id-b2-api ]
-  [ "$(running web)" = id-b1-web ]
-  run kit rollback
-  [ "$status" -eq 0 ]
-  [ "$(running api)" = id-b1-api ]
-  [ "$(running web)" = id-b1-web ]
-}
-
-@test "a stack running before deploykit becomes the release to fall back to" {
-  for svc in $FAKE_SERVICES; do echo "id-old-$svc" >"$FAKE_DOCKER/running/$svc"; done
-  FAIL_BUILD=sha-new run kit deploy --tag sha-new
-  [ "$status" -ne 0 ]
-  [[ $output == *"restored release running before deploykit"* ]]
-  [ "$(running api)" = id-old-api ]
-}
-
-@test "unhealthy first deploy reports there is nothing to restore" {
-  FAIL_BUILD=sha-bad run kit deploy --tag sha-bad
-  [ "$status" -ne 0 ]
-  [[ $output == *"no earlier release"* ]]
-  [ -z "$(remote_state current)" ]
-}
-
-@test "failed migration leaves running containers untouched" {
-  kit deploy --tag sha-aaa
-  : >"$DOCKER_LOG"
-  FAIL_MIGRATION=1 run kit deploy --tag sha-bbb
-  [ "$status" -ne 0 ]
-  run grep -q ' up ' "$DOCKER_LOG"
-  [ "$status" -ne 0 ]
-  [ "$(running api)" = id-sha-aaa-api ]
-}
-
-@test "rollback restores the previous release and swaps the labels" {
-  kit deploy --tag sha-aaa
-  kit deploy --tag sha-bbb
-  run kit rollback
-  [ "$status" -eq 0 ]
-  [ "$(running api)" = id-sha-aaa-api ]
-  [ "$(remote_state current)" = sha-aaa ]
-  [ "$(remote_state previous)" = sha-bbb ]
-  [ "$(release api current)" = id-sha-aaa-api ]
-  [ "$(release api previous)" = id-sha-bbb-api ]
-  [ -f "$REMOTE_HOME/apps/sample-app/.kit/state/restored" ]
-}
-
-@test "the next deploy after a rollback pulls fresh images again" {
-  kit deploy --tag sha-aaa
-  kit deploy --tag sha-bbb
-  kit rollback
-  kit deploy --tag sha-ccc
-  [ ! -f "$REMOTE_HOME/apps/sample-app/.kit/state/restored" ]
-  [ "$(running api)" = id-sha-ccc-api ]
-  [ "$(remote_state previous)" = sha-aaa ]
-}
-
-@test "rollback without history fails" {
-  kit deploy --tag sha-aaa
-  run kit rollback
-  [ "$status" -ne 0 ]
-  [[ $output == *"no previous release"* ]]
-}
-
 @test "registry token goes through stdin, never argv, and is logged out" {
   KIT_REGISTRY_TOKEN=s3cret-token KIT_REGISTRY_USER=someone kit deploy --tag sha-aaa
   grep -qx 'token=s3cret-token' "$DOCKER_LOG"
@@ -194,72 +102,11 @@ setup() {
   [[ $output == *"current:   sha-aaa"* ]]
 }
 
-@test "restoring after a failed deploy recreates only the services that changed" {
-  FAKE_BUILD=b1 kit deploy
-  forget_recreations
-  FAKE_BUILD=b1 FAKE_BUILD_api=bad FAIL_BUILD=bad run kit deploy
-  [ "$status" -ne 0 ]
-  [ "$(running api)" = id-b1-api ]
-  [ "$(recreated | sort | uniq | tr '\n' ' ')" = "api " ]
-}
-
-@test "rollback recreates only the services that differ between releases" {
-  FAKE_BUILD=b1 kit deploy
-  FAKE_BUILD=b1 FAKE_BUILD_api=b2 kit deploy
-  forget_recreations
-  kit rollback
-  [ "$(running api)" = id-b1-api ]
-  [ "$(recreated | tr '\n' ' ')" = "api " ]
-}
-
-@test "protected services are never pulled or recreated" {
-  yq -i '.protected = ["web"]' deploy/manifest.yml
-  FAKE_BUILD=b1 kit deploy
-  [ "$(running web)" = id-b1-web ]
-  forget_recreations
-  FAKE_BUILD=b2 kit deploy
-  [ "$(running web)" = id-b1-web ]
-  [ "$(running api)" = id-b2-api ]
-  run grep -x web "$FAKE_DOCKER/pulled"
-  [ "$status" -ne 0 ]
-  FAKE_BUILD=b2 FAKE_BUILD_api=bad FAIL_BUILD=bad run kit deploy
-  kit rollback
-  run grep -x web "$FAKE_DOCKER/recreated"
-  [ "$status" -ne 0 ]
-}
-
 @test "migrations on a live stack never start or recreate dependencies" {
   kit deploy --tag sha-aaa
   : >"$DOCKER_LOG"
   kit deploy --tag sha-bbb
   grep -q ' run --rm -T --no-deps api ' "$DOCKER_LOG"
-}
-
-@test "a failed migration puts the previous env files back" {
-  seed_remote_app
-  kit deploy --tag sha-aaa
-  printf 'changed-password' | kit env set env/api.env SMTP_PASSWORD
-  FAIL_MIGRATION=1 run kit deploy --tag sha-bbb
-  [ "$status" -ne 0 ]
-  [[ $output == *"files restored, running containers untouched"* ]]
-  grep -qx 'SMTP_PASSWORD=sm$$tp#pass' "$REMOTE_HOME/apps/sample-app/env/api.env"
-  [ ! -e "$REMOTE_HOME/apps/sample-app/.kit/incoming" ]
-}
-
-@test "a failed health check puts the previous env files back" {
-  kit deploy --tag sha-aaa
-  printf 'changed-password' | kit env set env/api.env SMTP_PASSWORD
-  FAIL_BUILD=sha-bad run kit deploy --tag sha-bad
-  [ "$status" -ne 0 ]
-  grep -qx 'SMTP_PASSWORD=sm$$tp#pass' "$REMOTE_HOME/apps/sample-app/env/api.env"
-}
-
-@test "files that a failed deploy added are removed again" {
-  kit deploy --tag sha-aaa
-  mkdir -p traefik && echo 'x: 1' >traefik/extra.yml
-  yq -i '.files = ["traefik/extra.yml"]' deploy/manifest.yml
-  FAIL_MIGRATION=1 run kit deploy --tag sha-bbb
-  [ ! -e "$REMOTE_HOME/apps/sample-app/traefik/extra.yml" ]
 }
 
 @test "--dry-run reports what would change and changes nothing" {

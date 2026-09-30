@@ -9,30 +9,40 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  lint:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-
-      # Every tool is pinned in install-deps.sh, so its hash is the cache key: the tools are only
-      # downloaded again when a version or checksum there changes.
-      - name: Restore tools
-        id: tools
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/tools
-          key: kit-tools-${{ runner.os }}-${{ hashFiles('scripts/install-deps.sh') }}
-
-      - name: Install tools
-        if: steps.tools.outputs.cache-hit != 'true'
-        run: scripts/install-deps.sh --dev "$RUNNER_TEMP/tools"
-
-      - name: Put tools on PATH
-        run: echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
-
+      - uses: ./.github/actions/tools
       - name: Shellcheck
         run: shellcheck -x bin/kit remote/remote.sh scripts/install-deps.sh tests/helpers.bash
+      - name: Every test file is in a test group
+        run: |
+          missing=0
+          for file in tests/*.bats; do
+            grep -q "$file" .github/workflows/ci.yml || { echo "::error::$file is not in any test group in ci.yml"; missing=1; }
+          done
+          exit "$missing"
 
-      # Tests mostly wait on subprocesses, so twice the core count keeps the runner busy.
+  # The suite is CPU-bound and a hosted runner has two cores, so parallelism comes from running
+  # groups on separate runners at once. Groups are balanced by how long their files take.
+  test:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        files:
+          - tests/check.bats
+          - tests/deploy.bats
+          - tests/releases.bats
+          - tests/envfiles.bats tests/init.bats tests/render.bats tests/server.bats tests/ci.bats
+    name: test (${{ matrix.files }})
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/tools
       - name: Tests
-        run: bats --jobs "$(( $(nproc) * 2 ))" tests/
+        env:
+          FILES: ${{ matrix.files }}
+        run: |
+          read -ra files <<<"$FILES"
+          bats --jobs "$(( $(nproc) * 2 ))" "${files[@]}"
