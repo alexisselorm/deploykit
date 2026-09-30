@@ -1,0 +1,88 @@
+name: deploykit
+
+on:
+  workflow_call:
+    inputs:
+      action:
+        description: deploy or rollback
+        type: string
+        default: deploy
+      tag:
+        description: Image tag to deploy, e.g. sha-1a2b3c4 (required for deploy)
+        type: string
+        default: ""
+      environment:
+        description: Kit environment, also used as the GitHub Environment name
+        type: string
+        default: prod
+      kit-ref:
+        description: deploykit ref to run; keep it equal to the ref in your `uses:` line
+        type: string
+        default: v1
+
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.environment }}
+    concurrency:
+      group: deploykit-${{ github.repository }}-${{ inputs.environment }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+
+      - name: Checkout deploykit
+        uses: actions/checkout@v4
+        with:
+          repository: alexisselorm/deploykit
+          ref: ${{ inputs.kit-ref }}
+          path: .deploykit
+
+      - name: Install tools
+        run: |
+          .deploykit/scripts/install-deps.sh "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Configure SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          [ -n "$VPS_SSH_KEY" ] || { echo "::error::VPS_SSH_KEY secret is not set"; exit 1; }
+          [ -n "$VPS_KNOWN_HOSTS" ] || { echo "::error::VPS_KNOWN_HOSTS secret is not set (ssh-keyscan the server once and store the output)"; exit 1; }
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          eval "$(ssh-agent -s)" >/dev/null
+          ssh-add - <<< "$VPS_SSH_KEY" 2>/dev/null
+          echo "SSH_AUTH_SOCK=$SSH_AUTH_SOCK" >> "$GITHUB_ENV"
+          echo "SSH_AGENT_PID=$SSH_AGENT_PID" >> "$GITHUB_ENV"
+
+      - name: Check
+        env:
+          KIT_ENV: ${{ inputs.environment }}
+        run: .deploykit/bin/kit check --env "$KIT_ENV"
+
+      - name: ${{ inputs.action == 'rollback' && 'Roll back' || 'Deploy' }}
+        env:
+          ACTION: ${{ inputs.action }}
+          TAG: ${{ inputs.tag }}
+          KIT_ENV: ${{ inputs.environment }}
+          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          KIT_REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          KIT_REGISTRY_USER: ${{ github.actor }}
+        run: |
+          case "$ACTION" in
+            deploy) .deploykit/bin/kit deploy --env "$KIT_ENV" --tag "$TAG" ;;
+            rollback) .deploykit/bin/kit rollback --env "$KIT_ENV" ;;
+            *) echo "::error::action must be deploy or rollback, got '$ACTION'"; exit 1 ;;
+          esac
+
+      - name: Stop SSH agent
+        if: always()
+        run: ssh-agent -k >/dev/null 2>&1 || true
