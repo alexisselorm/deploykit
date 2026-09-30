@@ -37,7 +37,7 @@ ssh_target() {
 remote_run() {
   local action=$1; shift
   local remote_cmd
-  remote_cmd="bash $(printf '%q' "$REMOTE_DIR/.kit/remote.sh") $action $*"
+  remote_cmd="${KIT_REMOTE_PREFIX:-}bash $(printf '%q' "${KIT_REMOTE_SCRIPT:-$REMOTE_DIR/.kit/remote.sh}") $action $*"
   if [[ -n ${KIT_REGISTRY_TOKEN:-} ]]; then
     [[ ${KIT_REGISTRY_USER:-} =~ ^[A-Za-z0-9._-]+$ ]] || die "KIT_REGISTRY_USER must be set with KIT_REGISTRY_TOKEN"
     local registry=${KIT_REGISTRY:-ghcr.io}
@@ -58,6 +58,15 @@ upload_bundle() {
     && tar -xzf - -C $kit/incoming \
     && mv -f $kit/incoming/.kit/remote.sh $kit/incoming/.kit/plan.env $kit/incoming/.kit/migrations $kit/ \
     && rm -rf $kit/incoming/.kit" || die "upload failed"
+}
+
+# The whole bundle, the kit's own files included, stays in .kit/dryrun; the plan deletes it.
+upload_dry_run_bundle() {
+  local stage=$1 target
+  target=$(printf '%q' "$REMOTE_DIR/.kit/dryrun")
+  info "uploading a dry-run copy to $TARGET_USER@$TARGET_HOST:$REMOTE_DIR/.kit/dryrun"
+  tar -C "$stage" -czf - . | ssh_target "umask 077 && rm -rf $target && mkdir -p $target && tar -xzf - -C $target" \
+    || die "upload failed"
 }
 
 registry_hint() {
@@ -92,12 +101,17 @@ cmd_deploy() {
   trap "rm -rf -- '$stage'" EXIT
   render_stage "$stage"
 
-  upload_bundle "$stage"
   if ((dry_run)); then
-    info "dry run: nothing is pulled, migrated or recreated"
-    remote_run plan ${tag:+"$tag"}
+    upload_dry_run_bundle "$stage"
+    info "dry run: nothing is pulled, migrated, recreated or installed"
+    local app_dir
+    if [[ $REMOTE_DIR == /* ]]; then app_dir=$(printf '%q' "$REMOTE_DIR"); else app_dir=\$HOME/$(printf '%q' "$REMOTE_DIR"); fi
+    KIT_REMOTE_SCRIPT=$REMOTE_DIR/.kit/dryrun/.kit/remote.sh \
+      KIT_REMOTE_PREFIX="KIT_APP_DIR=$app_dir KIT_INCOMING=.kit/dryrun " \
+      remote_run plan ${tag:+"$tag"}
     return
   fi
+  upload_bundle "$stage"
   registry_hint
   info "deploying ${tag:-the images named in $COMPOSE_FILE}"
   remote_run deploy ${tag:+"$tag"}

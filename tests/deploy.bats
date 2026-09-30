@@ -312,3 +312,39 @@ setup() {
   NO_REGISTRY_LOGIN=1 run kit status
   [[ $output == *"registry:  cannot read ghcr.io/example/sample-app/"*"KIT_REGISTRY_TOKEN"* ]]
 }
+
+@test "--dry-run never replaces the kit files installed on the server" {
+  kit deploy --tag sha-aaa
+  kit_dir=$REMOTE_HOME/apps/sample-app/.kit
+  echo '# installed' >>"$kit_dir/remote.sh"
+  echo '# installed' >>"$kit_dir/plan.env"
+  echo 'api	installed' >>"$kit_dir/migrations"
+  run kit deploy --dry-run
+  [ "$status" -eq 0 ]
+  [[ $output == *"recreate:"* ]]
+  grep -qx '# installed' "$kit_dir/remote.sh"
+  grep -qx '# installed' "$kit_dir/plan.env"
+  grep -q 'installed' "$kit_dir/migrations"
+  [ ! -e "$kit_dir/dryrun" ]
+}
+
+@test "--dry-run works for an app directory given as an absolute path" {
+  yq -i ".environments.prod.dir = \"$REMOTE_HOME/abs/sample-app\"" deploy/manifest.yml
+  kit deploy --tag sha-aaa
+  run kit deploy --dry-run
+  [ "$status" -eq 0 ]
+  [[ $output == *"project:     sample-app in $REMOTE_HOME/abs/sample-app"* ]]
+}
+
+@test "the registry check ignores public images whose tag looks like a port" {
+  FAKE_PUBLIC_REFS=1 kit deploy
+  FAKE_PUBLIC_REFS=1 run kit status
+  [[ $output == *"registry:  no managed service pulls from a registry host"* ]]
+  [[ $output != *"can read"* ]]
+}
+
+@test "the registry check names the private image it read" {
+  kit deploy --tag sha-aaa
+  run kit status
+  [[ $output == *"registry:  can read ghcr.io/example/sample-app/"* ]]
+}

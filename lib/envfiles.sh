@@ -141,8 +141,13 @@ check_compose() {
     fi
     # `compose run` would ask for the same fixed address as the running container.
     if [[ $(yq "[.services.\"$service\".networks // {} | select(tag == \"!!map\") | .[] | select(tag == \"!!map\") | select(has(\"ipv4_address\") or has(\"ipv6_address\"))] | length" "$compose") != 0 ]]; then
-      siblings=$(yq ".services.\"$service\".image as \$img | .services | to_entries | .[] | select(.value.image == \$img and .key != \"$service\" and ((.value.networks // {} | tostring) | test(\"ipv[46]_address\") | not)) | .key" "$compose" | paste -sd, -)
-      error "migrate service '$service' has a fixed IP address, so a one-off migration container cannot start${siblings:+ (use a service with the same image: $siblings)}"
+      siblings=$(yq ".services.\"$service\".image as \$img | .services | to_entries | .[] | select(.value.image == \$img and .key != \"$service\" and ((.value.networks // {} | tostring) | test(\"ipv[46]_address\") | not)) | .key" "$compose" \
+        | while IFS= read -r sibling; do is_protected_service "$sibling" || echo "$sibling"; done | paste -sd, -)
+      if [[ -n $siblings ]]; then
+        error "migrate service '$service' has a fixed IP address, so a one-off migration container cannot start (use a service with the same image: $siblings)"
+      else
+        error "migrate service '$service' has a fixed IP address, so a one-off migration container cannot start, and every other service with its image is protected or has a fixed address too"
+      fi
     fi
     if is_protected_service "$service"; then
       error "migrate service '$service' is protected; migrations would start a second copy of it"

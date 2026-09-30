@@ -24,8 +24,11 @@ jobs:
   run:
     runs-on: ubuntu-24.04
     environment: ${{ inputs.environment }}
+    # GitHub keeps only the newest waiting run per group, so a deploy still waiting when a newer
+    # one arrives is cancelled: it was superseded by a later commit that includes its changes.
+    # The group name is what GitHub quotes in the cancellation message, so it says exactly that.
     concurrency:
-      group: deploykit-${{ github.repository }}-${{ inputs.environment }}
+      group: deploykit ${{ github.repository }} ${{ inputs.environment }} (a newer deploy supersedes a waiting one)
       cancel-in-progress: false
     permissions:
       contents: read

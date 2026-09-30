@@ -9,12 +9,16 @@
 # with a different image name would recreate every container, live sessions included.
 set -euo pipefail
 
-APP_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# A dry run runs the uploaded copy of this script against the live app directory, so it can
+# plan with the new bundle without replacing the server's installed kit files.
+APP_DIR=${KIT_APP_DIR:-$(cd "$SCRIPT_DIR/.." && pwd)}
 cd "$APP_DIR"
 # shellcheck source=/dev/null
-source .kit/plan.env
+source "$SCRIPT_DIR/plan.env"
+MIGRATIONS=$SCRIPT_DIR/migrations
 STATE=.kit/state
-INCOMING=.kit/incoming
+INCOMING=${KIT_INCOMING:-.kit/incoming}
 BACKUP=.kit/backup
 mkdir -p "$STATE"
 read -r -a PROTECTED <<<"${KIT_PROTECTED:-}"
@@ -206,7 +210,7 @@ run_migrations() {
       MIGRATION_FAILED=$service
       return 1
     fi
-  done <.kit/migrations
+  done <"$MIGRATIONS"
 }
 
 deploy() {
@@ -329,18 +333,34 @@ plan() {
   echo "note: images are compared as they are on the server now; a deploy pulls first"
 }
 
+# A reference names a registry only when its first path component looks like a host
+# (a dot, a port, or localhost); "postgres:15-alpine" is Docker Hub with a tag, not a host.
+registry_of() {
+  local ref=$1 first
+  [[ $ref == */* ]] || return 1
+  first=${ref%%/*}
+  [[ $first == *.* || $first == *:* || $first == localhost ]] || return 1
+  printf '%s' "$first"
+}
+
 check_registry_access() {
-  local ref service
+  local ref service registry checked=0
+  declare -A seen=()
+  local CONFIG_JSON
+  CONFIG_JSON=$(compose config --format json 2>/dev/null) || return 0
   while IFS= read -r service; do
     ref=$(service_ref "$service")
-    [[ ${ref%%/*} == *[.:]* ]] || continue
+    registry=$(registry_of "$ref") || continue
+    [[ -v seen[$registry] ]] && continue
+    seen[$registry]=1
+    checked=1
     if docker manifest inspect "$ref" >/dev/null 2>&1; then
-      echo "registry:  can read ${ref%%/*}"
+      echo "registry:  can read $ref"
     else
-      echo "registry:  cannot read $ref (no valid login on this server; CI deploys log in each run, from a laptop set KIT_REGISTRY_TOKEN and KIT_REGISTRY_USER)"
+      echo "registry:  cannot read $ref (no valid login for $registry on this server; CI deploys log in each run, from a laptop set KIT_REGISTRY_TOKEN and KIT_REGISTRY_USER)"
     fi
-    return
   done < <(managed_services)
+  ((checked)) || echo "registry:  no managed service pulls from a registry host; nothing to check"
 }
 
 status() {

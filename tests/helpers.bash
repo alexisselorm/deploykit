@@ -45,7 +45,7 @@ setup_fake_server() {
 while [[ $1 == -* ]]; do shift 2; done
 shift
 printf '%s\n' "$*" >>"$REMOTE_HOME/.ssh-argv"
-cd "$REMOTE_HOME" && exec bash -c "$*"
+cd "$REMOTE_HOME" && HOME=$REMOTE_HOME exec bash -c "$*"
 EOF
 
   # A small model of the docker daemon. Image refs map to ids; services map to the id their
@@ -62,7 +62,9 @@ resolve() {
   if [[ $1 == id-* ]]; then echo "$1"; else cat "$FAKE_DOCKER/images/$(key "$1")" 2>/dev/null; fi
 }
 build_of() { local v="FAKE_BUILD_$1"; echo "${!v:-${FAKE_BUILD:-${IMAGE_TAG:-latest}}}"; }
-ref_of() { echo "ghcr.io/example/sample-app/$1:${IMAGE_TAG:-latest}"; }
+ref_of() {
+  if [[ -n ${FAKE_PUBLIC_REFS:-} ]]; then echo "$1:15-alpine"; else echo "ghcr.io/example/sample-app/$1:${IMAGE_TAG:-latest}"; fi
+}
 
 if [[ $1 == compose ]]; then
   shift

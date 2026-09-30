@@ -152,3 +152,18 @@ setup() {
   [ "$status" -eq 1 ]
   [[ $output == *"CI's deploykit v2.0.0 ignores"* ]]
 }
+
+@test "the fixed-IP suggestion never names a protected service" {
+  yq -i '.services.api.networks = {"internal": {"ipv4_address": "172.28.0.10"}} | .services.api_worker = {"image": .services.api.image, "networks": ["internal"]} | .services.api_mailer = {"image": .services.api.image}' docker-compose.prod.yml
+  yq -i '.protected = ["api_worker"]' deploy/manifest.yml
+  run kit check
+  [[ $output == *"use a service with the same image: api_mailer)"* ]]
+  [[ $output != *"same image: api_worker"* ]]
+}
+
+@test "the fixed-IP message says when no usable sibling exists" {
+  yq -i '.services.api.networks = {"internal": {"ipv4_address": "172.28.0.10"}} | .services.api_worker = {"image": .services.api.image}' docker-compose.prod.yml
+  yq -i '.protected = ["api_worker"]' deploy/manifest.yml
+  run kit check
+  [[ $output == *"every other service with its image is protected or has a fixed address too"* ]]
+}
