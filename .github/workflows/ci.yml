@@ -14,12 +14,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Every tool is pinned in install-deps.sh, so its hash is the cache key: the tools are only
+      # downloaded again when a version or checksum there changes.
+      - name: Restore tools
+        id: tools
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/tools
+          key: kit-tools-${{ runner.os }}-${{ hashFiles('scripts/install-deps.sh') }}
+
       - name: Install tools
-        run: |
-          scripts/install-deps.sh "$RUNNER_TEMP/bin"
-          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq age bats shellcheck
+        if: steps.tools.outputs.cache-hit != 'true'
+        run: scripts/install-deps.sh --dev "$RUNNER_TEMP/tools"
+
+      - name: Put tools on PATH
+        run: echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
 
       - name: Shellcheck
         run: shellcheck -x bin/kit remote/remote.sh scripts/install-deps.sh tests/helpers.bash
