@@ -1,0 +1,69 @@
+services:
+  api:
+    image: ghcr.io/${GITHUB_REPO}/api:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    env_file: ./env/api.env
+    expose:
+      - "4000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:4000/health || exit 1"]
+      interval: 10s
+      retries: 5
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.${TRAEFIK_PREFIX}-api.rule=Host(`${FRONTEND_DOMAIN}`) && PathPrefix(`/api`)"
+      - "traefik.http.routers.${TRAEFIK_PREFIX}-api.entrypoints=websecure"
+      - "traefik.http.routers.${TRAEFIK_PREFIX}-api.tls.certresolver=letsencrypt"
+      - "traefik.http.services.${TRAEFIK_PREFIX}-api.loadbalancer.server.port=4000"
+      - "traefik.docker.network=traefik-public"
+    networks: [traefik-public, internal]
+
+  worker:
+    image: ghcr.io/${GITHUB_REPO}/worker:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    env_file: ./env/worker.env
+    networks: [internal]
+
+  web:
+    image: ghcr.io/${GITHUB_REPO}/web:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    expose:
+      - "80"
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost/health"]
+      interval: 10s
+      retries: 5
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.${TRAEFIK_PREFIX}-web.rule=Host(`${FRONTEND_DOMAIN}`)"
+      - "traefik.http.routers.${TRAEFIK_PREFIX}-web.entrypoints=websecure"
+      - "traefik.http.routers.${TRAEFIK_PREFIX}-web.tls.certresolver=letsencrypt"
+      - "traefik.http.services.${TRAEFIK_PREFIX}-web.loadbalancer.server.port=80"
+      - "traefik.docker.network=traefik-public"
+    networks: [traefik-public]
+
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    env_file: ./env/db.env
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      retries: 5
+    networks: [internal]
+
+networks:
+  traefik-public:
+    external: true
+    name: traefik-public
+  internal:
+    name: ${PROJECT_NAME}-internal
+
+volumes:
+  db-data:
+    name: ${PROJECT_NAME}-db-data

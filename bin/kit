@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+KIT_ROOT=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)
+KIT_VERSION=$(cat "$KIT_ROOT/VERSION")
+
+# shellcheck source=SCRIPTDIR/../lib/common.sh
+source "$KIT_ROOT/lib/common.sh"
+# shellcheck source=SCRIPTDIR/../lib/manifest.sh
+source "$KIT_ROOT/lib/manifest.sh"
+# shellcheck source=SCRIPTDIR/../lib/secrets.sh
+source "$KIT_ROOT/lib/secrets.sh"
+# shellcheck source=SCRIPTDIR/../lib/deploy.sh
+source "$KIT_ROOT/lib/deploy.sh"
+
+usage() {
+  cat <<'EOF'
+usage: kit [-C DIR] COMMAND [--env ENV] [options]
+
+  check                        validate manifest, templates, secrets and compose file
+  render [--out DIR]           write env files and deploy bundle (default .kit/render/ENV)
+  deploy --tag TAG             render, upload and deploy TAG; rolls back if unhealthy
+  rollback                     switch the server back to the previous release
+  status                       show the running release on the server
+
+  secrets init --recipient AGE_PUBLIC_KEY [--recipient ...]
+  secrets set KEY              value read from stdin (or prompted on a terminal)
+  secrets fill                 create missing 'generate' secrets; commit the result
+  secrets list                 declared vs stored keys, no decryption needed
+  secrets edit                 open the decrypted file in $EDITOR via sops
+
+  version
+
+ENV defaults to prod. Server comes from VPS_HOST/VPS_USER/VPS_PORT or
+environments.ENV in deploy/manifest.yml.
+EOF
+}
+
+main() {
+  PROJECT_DIR=$PWD
+  KIT_ENV=prod
+
+  while (($#)); do
+    case $1 in
+      -C) [[ -d ${2:-} ]] || die "-C needs a directory"; PROJECT_DIR=$(cd "$2" && pwd); shift 2 ;;
+      -h | --help) usage; return ;;
+      *) break ;;
+    esac
+  done
+
+  local command=${1:-}
+  (($#)) && shift
+  local args=()
+  while (($#)); do
+    case $1 in
+      --env | -e) [[ -n ${2:-} ]] || die "--env needs a value"; KIT_ENV=$2; shift 2 ;;
+      --env=*) KIT_ENV=${1#--env=}; shift ;;
+      *) args+=("$1"); shift ;;
+    esac
+  done
+  set -- "${args[@]+"${args[@]}"}"
+
+  case $command in
+    version) echo "deploykit $KIT_VERSION"; return ;;
+    "" | help) usage; return ;;
+  esac
+
+  need yq
+  case $command in
+    check) run_check ;;
+    render) cmd_render "$@" ;;
+    deploy) cmd_deploy "$@" ;;
+    rollback) cmd_rollback "$@" ;;
+    status) cmd_status "$@" ;;
+    secrets)
+      local sub=${1:-}
+      (($#)) && shift
+      case $sub in
+        init) load_manifest; cmd_secrets_init "$@" ;;
+        set) cmd_secrets_set "$@" ;;
+        fill) cmd_secrets_fill "$@" ;;
+        list) cmd_secrets_list "$@" ;;
+        edit) cmd_secrets_edit "$@" ;;
+        *) usage >&2; exit 2 ;;
+      esac
+      ;;
+    *) err "unknown command: $command"; usage >&2; exit 2 ;;
+  esac
+}
+
+main "$@"

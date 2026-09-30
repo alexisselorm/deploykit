@@ -1,0 +1,27 @@
+version: 1
+project: sample-app
+mode: shared
+
+templates:
+  - .env.tmpl
+  - env/api.env.tmpl
+  - env/worker.env.tmpl
+  - env/db.env.tmpl
+
+migrate:
+  - service: api
+    command: node dist/migrate.js
+
+secrets:
+  SERVICE_TOKEN: { generate: hex32 }
+  DB_PASSWORD: { generate: base64-32 }
+  SMTP_PASSWORD: { required: true }
+  FRONTEND_DOMAIN: { required: true }
+
+deploy:
+  wait_timeout: 120
+
+environments:
+  prod:
+    host: 203.0.113.10
+    user: deploy
