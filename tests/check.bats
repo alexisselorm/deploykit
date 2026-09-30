@@ -111,3 +111,44 @@ setup() {
   [ "$status" -eq 1 ]
   [[ $output == *"version '1' is not supported"* ]]
 }
+
+@test "a migration service with a fixed IP is refused, naming a usable sibling" {
+  yq -i '.services.api.networks = {"internal": {"ipv4_address": "172.28.0.10"}} | .services.api_worker = {"image": .services.api.image, "networks": ["internal"]}' docker-compose.prod.yml
+  run kit check
+  [ "$status" -eq 1 ]
+  [[ $output == *"migrate service 'api' has a fixed IP address"*"use a service with the same image: api_worker"* ]]
+}
+
+@test "protected services must exist and cannot run migrations" {
+  yq -i '.protected = ["nope", "api"]' deploy/manifest.yml
+  run kit check
+  [ "$status" -eq 1 ]
+  [[ $output == *"protected service 'nope' is not defined"* ]]
+  [[ $output == *"migrate service 'api' is protected"* ]]
+}
+
+@test "check reports the kit version CI runs" {
+  run kit check
+  [[ $output == *"this machine runs deploykit"*"CI runs v2"* ]]
+}
+
+@test "check warns when CI pins a different kit version" {
+  sed -i 's/deploy.yml@v2/deploy.yml@v1/; s/kit-ref: v2/kit-ref: v1/' .github/workflows/deploy.yml
+  run kit check
+  [[ $output == *"CI runs deploykit v1 but this machine runs"* ]]
+}
+
+@test "unknown manifest keys are refused instead of ignored" {
+  yq -i '.protect = ["web"] | .environments.prod.hostname = "x"' deploy/manifest.yml
+  run kit check
+  [ "$status" -eq 1 ]
+  [[ $output == *"uses protect,environments.prod.hostname, which deploykit"*"does not know"* ]]
+}
+
+@test "protected services with CI pinned to a kit that ignores them fail the check" {
+  yq -i '.protected = ["web"]' deploy/manifest.yml
+  sed -i 's/deploy.yml@v2/deploy.yml@v2.0.0/; s/kit-ref: v2/kit-ref: v2.0.0/' .github/workflows/deploy.yml
+  run kit check
+  [ "$status" -eq 1 ]
+  [[ $output == *"CI's deploykit v2.0.0 ignores"* ]]
+}

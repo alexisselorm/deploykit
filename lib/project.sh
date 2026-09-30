@@ -58,6 +58,16 @@ load_manifest() {
 
   [[ $KIT_ENV =~ ^[a-z0-9][a-z0-9-]*$ ]] || die "invalid environment name: $KIT_ENV"
 
+  # An older kit that silently ignored a newer key would, for example, recreate services the
+  # manifest protects; refusing unknown keys makes the version mismatch visible instead.
+  local unknown
+  unknown=$(mq 'keys | .[] | select(. as $k | ["version","project","compose","traefik","migrate","match","allow_missing","files","env_files","protected","deploy","environments"] | any_c(. == $k) | not)'
+    mq '.deploy // {} | keys | .[] | select(. as $k | ["wait_timeout"] | any_c(. == $k) | not) | "deploy." + .'
+    mq '.environments // {} | to_entries | .[] | .key as $e | .value // {} | keys | .[] | select(. as $k | ["server","dir","host","user","port"] | any_c(. == $k) | not) | "environments." + $e + "." + .')
+  if [[ -n $unknown ]]; then
+    die "$MANIFEST_REL uses $(paste -sd, <<<"$unknown"), which deploykit $KIT_VERSION does not know (update the kit, or fix the spelling)"
+  fi
+
   PROJECT=$(mq '.project // ""')
   [[ $PROJECT =~ ^[a-z0-9][a-z0-9_-]*$ ]] \
     || error "project must be lowercase letters, digits, '_' and '-' (got '$PROJECT')"
@@ -94,9 +104,18 @@ load_manifest() {
     error "environments.$KIT_ENV.dir not allowed: '$REMOTE_DIR'"
   fi
 
-  TARGET_HOST=${VPS_HOST:-$(mq "$envq.host // \"\"")}
-  TARGET_USER=${VPS_USER:-${VPS_USERNAME:-$(mq "$envq.user // \"\"")}}
-  TARGET_PORT=${VPS_PORT:-$(mq "$envq.port // 22")}
+  # The manifest wins over VPS_* so the target is always readable in the repository; the
+  # variables only fill what the manifest leaves out. CI secrets and shell exports are
+  # invisible, which is how a stale one used to redirect deploys unnoticed.
+  resolve_target_field TARGET_HOST host "" VPS_HOST
+  resolve_target_field TARGET_USER user "" VPS_USER VPS_USERNAME
+  resolve_target_field TARGET_PORT port 22 VPS_PORT
+
+  mapfile -t PROTECTED < <(mq '.protected // [] | .[]')
+  local p
+  for p in "${PROTECTED[@]}"; do
+    [[ $p =~ ^[A-Za-z0-9._-]+$ ]] || error "protected entry is not a service name: '$p'"
+  done
 
   local path
   mapfile -t EXTRA_FILES < <(mq '.files // [] | .[]')
@@ -134,6 +153,29 @@ load_manifest() {
   for path in "${ENV_FILES[@]}"; do
     is_safe_relpath "$path" || error "env file path not allowed: '$path'"
   done
+}
+
+declare -gA TARGET_SOURCE=()
+resolve_target_field() {
+  local var=$1 field=$2 default=$3 from_manifest env_name env_value=""
+  shift 3
+  from_manifest=$(mq ".environments.\"$KIT_ENV\".$field // \"\"")
+  for env_name in "$@"; do
+    if [[ -n ${!env_name:-} ]]; then env_value=${!env_name}; break; fi
+  done
+  if [[ -n $from_manifest ]]; then
+    printf -v "$var" '%s' "$from_manifest"
+    TARGET_SOURCE[$field]=manifest
+    if [[ -n $env_value && $env_value != "$from_manifest" ]]; then
+      warn "$env_name is set but environments.$KIT_ENV.$field in $MANIFEST_REL ($from_manifest) is used"
+    fi
+  elif [[ -n $env_value ]]; then
+    printf -v "$var" '%s' "$env_value"
+    TARGET_SOURCE[$field]=$env_name
+  else
+    printf -v "$var" '%s' "$default"
+    TARGET_SOURCE[$field]=default
+  fi
 }
 
 require_valid_manifest() {

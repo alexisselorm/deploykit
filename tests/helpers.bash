@@ -48,9 +48,12 @@ printf '%s\n' "$*" >>"$REMOTE_HOME/.ssh-argv"
 cd "$REMOTE_HOME" && exec bash -c "$*"
 EOF
 
-  # A small model of the docker daemon: image refs map to ids, services map to the id they
-  # run. An unpinned `up` runs id-<build>-<service>, where <build> is FAKE_BUILD_<service>,
-  # else FAKE_BUILD, else IMAGE_TAG, else "latest"; FAIL_BUILD makes that build unhealthy.
+  # A small model of the docker daemon. Image refs map to ids; services map to the id their
+  # container runs. A service's ref is ghcr.io/example/sample-app/<svc>:${IMAGE_TAG:-latest}.
+  # `pull` points each ref at id-<build>-<svc>, where <build> is FAKE_BUILD_<svc>, else
+  # FAKE_BUILD, else IMAGE_TAG, else "latest". `up` recreates a service only when its ref now
+  # names a different id, logging it to $FAKE_DOCKER/recreated; FAIL_BUILD marks a build that
+  # never becomes healthy.
   cat >"$SHIMS/docker" <<'EOF'
 #!/usr/bin/env bash
 printf 'IMAGE_TAG=%s %s\n' "${IMAGE_TAG:-}" "$*" >>"$DOCKER_LOG"
@@ -59,16 +62,43 @@ resolve() {
   if [[ $1 == id-* ]]; then echo "$1"; else cat "$FAKE_DOCKER/images/$(key "$1")" 2>/dev/null; fi
 }
 build_of() { local v="FAKE_BUILD_$1"; echo "${!v:-${FAKE_BUILD:-${IMAGE_TAG:-latest}}}"; }
+ref_of() { echo "ghcr.io/example/sample-app/$1:${IMAGE_TAG:-latest}"; }
 
 if [[ $1 == compose ]]; then
   shift
-  pin=""
-  while [[ $1 == -f ]]; do [[ $2 == *pinned.yml ]] && pin=$2; shift 2; done
+  dry=""
+  while [[ $1 == -* ]]; do
+    case $1 in
+      --dry-run) dry=1; shift ;;
+      *) shift 2 ;;
+    esac
+  done
   sub=$1; shift
   case $sub in
     version) exit 0 ;;
-    config) printf '%s\n' $FAKE_SERVICES ;;
-    pull | logs) exit 0 ;;
+    config)
+      if [[ ${1:-} == --services ]]; then printf '%s\n' $FAKE_SERVICES
+      elif [[ ${1:-} == --images ]]; then
+        # Real compose lists a service's dependencies too, and first.
+        [[ $2 == db ]] || ref_of db
+        ref_of "$2"
+      elif [[ ${1:-} == --format ]]; then
+        printf '{\n  "name": "%s",\n  "services": {\n' "$(basename "$PWD")"
+        for svc in $FAKE_SERVICES; do
+          printf '    "%s": {\n      "command": null,\n      "image": "%s"\n    },\n' "$svc" "$(ref_of "$svc")"
+        done
+        printf '  }\n}\n'
+      else echo "name: $(basename "$PWD")"; fi
+      exit 0 ;;
+    pull)
+      [[ -z ${FAIL_PULL:-} ]] || exit 1
+      targets=("$@"); ((${#targets[@]})) || targets=($FAKE_SERVICES)
+      for svc in "${targets[@]}"; do
+        echo "id-$(build_of "$svc")-$svc" >"$FAKE_DOCKER/images/$(key "$(ref_of "$svc")")"
+        echo "$svc" >>"$FAKE_DOCKER/pulled"
+      done
+      exit 0 ;;
+    logs) exit 0 ;;
     run) [[ -z ${FAIL_MIGRATION:-} ]]; exit ;;
     ps)
       if [[ ${1:-} == -q ]]; then
@@ -81,20 +111,39 @@ if [[ $1 == compose ]]; then
       exit 0 ;;
     up)
       if [[ $PWD == */apps/traefik ]]; then echo started >"$FAKE_DOCKER/traefik"; exit 0; fi
-      if [[ -n $pin ]]; then
-        svc=""
-        while IFS= read -r line; do
-          if [[ $line =~ ^\ \ ([A-Za-z0-9_.-]+):$ ]]; then svc=${BASH_REMATCH[1]}
-          elif [[ $line =~ ^\ \ \ \ image:\ (.+)$ ]]; then
-            id=$(resolve "${BASH_REMATCH[1]}") || exit 1
-            [[ -n $id ]] || exit 1
-            echo "$id" >"$FAKE_DOCKER/running/$svc"
-          fi
-        done <"$pin"
-        exit 0
-      fi
-      for svc in $FAKE_SERVICES; do echo "id-$(build_of "$svc")-$svc" >"$FAKE_DOCKER/running/$svc"; done
-      for svc in $FAKE_SERVICES; do [[ $(build_of "$svc") != "${FAIL_BUILD:-}" ]] || exit 1; done
+      norecreate="" pull=missing targets=()
+      while (($#)); do
+        case $1 in
+          --no-recreate) norecreate=1; shift ;;
+          --pull) pull=$2; shift 2 ;;
+          --wait-timeout) shift 2 ;;
+          -*) shift ;;
+          *) targets+=("$1"); shift ;;
+        esac
+      done
+      ((${#targets[@]})) || targets=($FAKE_SERVICES)
+      for svc in "${targets[@]}"; do
+        ref=$(ref_of "$svc")
+        id=$(resolve "$ref")
+        if [[ -z $id ]]; then
+          [[ $pull != never ]] || exit 1
+          id="id-$(build_of "$svc")-$svc"
+          [[ -n $dry ]] || echo "$id" >"$FAKE_DOCKER/images/$(key "$ref")"
+        fi
+        current=$(cat "$FAKE_DOCKER/running/$svc" 2>/dev/null)
+        [[ -n $norecreate && -n $current ]] && continue
+        if [[ -n $dry ]]; then
+          if [[ -z $current ]]; then action=Create; elif [[ $current != "$id" ]]; then action=Recreate; else action=Running; fi
+          echo " Container sample-app-$svc $action"
+        elif [[ $current != "$id" ]]; then
+          echo "$id" >"$FAKE_DOCKER/running/$svc"
+          echo "$svc" >>"$FAKE_DOCKER/recreated"
+        fi
+      done
+      [[ -z $dry && -n ${FAIL_BUILD:-} ]] || exit 0
+      for svc in "${targets[@]}"; do
+        [[ $(cat "$FAKE_DOCKER/running/$svc") != *"-$FAIL_BUILD-"* ]] || exit 1
+      done
       exit 0 ;;
   esac
   exit 0
@@ -106,6 +155,7 @@ case "$1 ${2:-}" in
   "ps --format") [[ -z ${PORT_443_TAKEN:-} ]] || echo "other-proxy 0.0.0.0:443->443/tcp" ;;
   "login "*) printf 'token=%s\n' "$(cat)" >>"$DOCKER_LOG" ;;
   "logout "*) exit 0 ;;
+  "manifest inspect") [[ -z ${NO_REGISTRY_LOGIN:-} ]] ;;
   "inspect --format") cat "$FAKE_DOCKER/running/${4#c-}" ;;
   "image inspect")
     if [[ $3 == --format ]]; then id=$(resolve "$5"); [[ -n $id ]] && echo "$id"
@@ -129,5 +179,7 @@ seed_remote_app() {
 
 APP_DIR_REL=apps/sample-app
 remote_state() { cat "$REMOTE_HOME/$APP_DIR_REL/.kit/state/$1" 2>/dev/null; }
+recreated() { cat "$FAKE_DOCKER/recreated" 2>/dev/null; }
+forget_recreations() { rm -f "$FAKE_DOCKER/recreated" "$FAKE_DOCKER/pulled"; }
 running() { cat "$FAKE_DOCKER/running/$1"; }
 release() { cat "$FAKE_DOCKER/images/deploykit_sample-app_$1-$2" 2>/dev/null; }

@@ -122,7 +122,7 @@ setup() {
   [ "$(running api)" = id-sha-aaa-api ]
 }
 
-@test "rollback pins the previous release and swaps the labels" {
+@test "rollback restores the previous release and swaps the labels" {
   kit deploy --tag sha-aaa
   kit deploy --tag sha-bbb
   run kit rollback
@@ -132,15 +132,15 @@ setup() {
   [ "$(remote_state previous)" = sha-bbb ]
   [ "$(release api current)" = id-sha-aaa-api ]
   [ "$(release api previous)" = id-sha-bbb-api ]
-  [ -f "$REMOTE_HOME/apps/sample-app/.kit/pinned.yml" ]
+  [ -f "$REMOTE_HOME/apps/sample-app/.kit/state/restored" ]
 }
 
-@test "the next deploy after a rollback unpins" {
+@test "the next deploy after a rollback pulls fresh images again" {
   kit deploy --tag sha-aaa
   kit deploy --tag sha-bbb
   kit rollback
   kit deploy --tag sha-ccc
-  [ ! -f "$REMOTE_HOME/apps/sample-app/.kit/pinned.yml" ]
+  [ ! -f "$REMOTE_HOME/apps/sample-app/.kit/state/restored" ]
   [ "$(running api)" = id-sha-ccc-api ]
   [ "$(remote_state previous)" = sha-aaa ]
 }
@@ -191,5 +191,124 @@ setup() {
   kit deploy --tag sha-aaa
   run kit status
   [ "$status" -eq 0 ]
-  [[ $output == *"current:  sha-aaa"* ]]
+  [[ $output == *"current:   sha-aaa"* ]]
+}
+
+@test "restoring after a failed deploy recreates only the services that changed" {
+  FAKE_BUILD=b1 kit deploy
+  forget_recreations
+  FAKE_BUILD=b1 FAKE_BUILD_api=bad FAIL_BUILD=bad run kit deploy
+  [ "$status" -ne 0 ]
+  [ "$(running api)" = id-b1-api ]
+  [ "$(recreated | sort | uniq | tr '\n' ' ')" = "api " ]
+}
+
+@test "rollback recreates only the services that differ between releases" {
+  FAKE_BUILD=b1 kit deploy
+  FAKE_BUILD=b1 FAKE_BUILD_api=b2 kit deploy
+  forget_recreations
+  kit rollback
+  [ "$(running api)" = id-b1-api ]
+  [ "$(recreated | tr '\n' ' ')" = "api " ]
+}
+
+@test "protected services are never pulled or recreated" {
+  yq -i '.protected = ["web"]' deploy/manifest.yml
+  FAKE_BUILD=b1 kit deploy
+  [ "$(running web)" = id-b1-web ]
+  forget_recreations
+  FAKE_BUILD=b2 kit deploy
+  [ "$(running web)" = id-b1-web ]
+  [ "$(running api)" = id-b2-api ]
+  run grep -x web "$FAKE_DOCKER/pulled"
+  [ "$status" -ne 0 ]
+  FAKE_BUILD=b2 FAKE_BUILD_api=bad FAIL_BUILD=bad run kit deploy
+  kit rollback
+  run grep -x web "$FAKE_DOCKER/recreated"
+  [ "$status" -ne 0 ]
+}
+
+@test "migrations on a live stack never start or recreate dependencies" {
+  kit deploy --tag sha-aaa
+  : >"$DOCKER_LOG"
+  kit deploy --tag sha-bbb
+  grep -q ' run --rm -T --no-deps api ' "$DOCKER_LOG"
+}
+
+@test "a failed migration puts the previous env files back" {
+  seed_remote_app
+  kit deploy --tag sha-aaa
+  printf 'changed-password' | kit env set env/api.env SMTP_PASSWORD
+  FAIL_MIGRATION=1 run kit deploy --tag sha-bbb
+  [ "$status" -ne 0 ]
+  [[ $output == *"files restored, running containers untouched"* ]]
+  grep -qx 'SMTP_PASSWORD=sm$$tp#pass' "$REMOTE_HOME/apps/sample-app/env/api.env"
+  [ ! -e "$REMOTE_HOME/apps/sample-app/.kit/incoming" ]
+}
+
+@test "a failed health check puts the previous env files back" {
+  kit deploy --tag sha-aaa
+  printf 'changed-password' | kit env set env/api.env SMTP_PASSWORD
+  FAIL_BUILD=sha-bad run kit deploy --tag sha-bad
+  [ "$status" -ne 0 ]
+  grep -qx 'SMTP_PASSWORD=sm$$tp#pass' "$REMOTE_HOME/apps/sample-app/env/api.env"
+}
+
+@test "files that a failed deploy added are removed again" {
+  kit deploy --tag sha-aaa
+  mkdir -p traefik && echo 'x: 1' >traefik/extra.yml
+  yq -i '.files = ["traefik/extra.yml"]' deploy/manifest.yml
+  FAIL_MIGRATION=1 run kit deploy --tag sha-bbb
+  [ ! -e "$REMOTE_HOME/apps/sample-app/traefik/extra.yml" ]
+}
+
+@test "--dry-run reports what would change and changes nothing" {
+  FAKE_BUILD=b1 kit deploy
+  printf 'changed' | kit env set env/api.env SMTP_PASSWORD
+  forget_recreations
+  # A dry run compares with images already on the server; place a newer api image there.
+  echo id-b2-api >"$FAKE_DOCKER/images/ghcr.io_example_sample-app_api_latest"
+  FAKE_BUILD=b1 run kit deploy --dry-run
+  [ "$status" -eq 0 ]
+  [[ $output == *"recreate:    sample-app-api"* ]]
+  [[ $output == *"unchanged:"*"sample-app-web"* ]]
+  [ -z "$(recreated)" ]
+  [ "$(running api)" = id-b1-api ]
+  run grep -q changed "$REMOTE_HOME/apps/sample-app/env/api.env"
+  [ "$status" -ne 0 ]
+  [ ! -e "$REMOTE_HOME/apps/sample-app/.kit/incoming" ]
+}
+
+@test "--dry-run leaves protected services out" {
+  yq -i '.protected = ["web"]' deploy/manifest.yml
+  FAKE_BUILD=b1 kit deploy
+  FAKE_BUILD=b2 run kit deploy --dry-run
+  [[ $output == *"protected:   web"* ]]
+  [[ $output != *"sample-app-web"* ]]
+}
+
+@test "the target and where each part came from are printed before connecting" {
+  kit deploy --tag sha-aaa
+  run kit status
+  [[ $output == *"target: deploy@203.0.113.10:22 apps/sample-app (host from manifest, user from manifest, port from default)"* ]]
+}
+
+@test "the manifest's host wins over VPS_HOST, with a warning" {
+  kit deploy --tag sha-aaa
+  VPS_HOST=other.invalid run kit status
+  [[ $output == *"VPS_HOST is set but environments.prod.host"*"(203.0.113.10) is used"* ]]
+  [[ $output == *"target: deploy@203.0.113.10"* ]]
+}
+
+@test "VPS_HOST fills in when the manifest has no host" {
+  yq -i 'del(.environments.prod.host)' deploy/manifest.yml
+  kit deploy --tag sha-aaa
+  VPS_HOST=ci.invalid run kit status
+  [[ $output == *"target: deploy@ci.invalid:22"*"host from VPS_HOST"* ]]
+}
+
+@test "status says when the server cannot pull from the registry" {
+  kit deploy --tag sha-aaa
+  NO_REGISTRY_LOGIN=1 run kit status
+  [[ $output == *"registry:  cannot read ghcr.io/example/sample-app/"*"KIT_REGISTRY_TOKEN"* ]]
 }

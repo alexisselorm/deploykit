@@ -133,10 +133,24 @@ check_compose() {
   fi
   yq '.' "$compose" >/dev/null 2>&1 || { error "$COMPOSE_FILE is not valid YAML"; return; }
 
-  local service
+  local service siblings
   for service in "${MIGRATE_SERVICES[@]}"; do
+    if [[ $(yq ".services | has(\"$service\")" "$compose") != true ]]; then
+      error "migrate service '$service' is not defined in $COMPOSE_FILE"
+      continue
+    fi
+    # `compose run` would ask for the same fixed address as the running container.
+    if [[ $(yq "[.services.\"$service\".networks // {} | select(tag == \"!!map\") | .[] | select(tag == \"!!map\") | select(has(\"ipv4_address\") or has(\"ipv6_address\"))] | length" "$compose") != 0 ]]; then
+      siblings=$(yq ".services.\"$service\".image as \$img | .services | to_entries | .[] | select(.value.image == \$img and .key != \"$service\" and ((.value.networks // {} | tostring) | test(\"ipv[46]_address\") | not)) | .key" "$compose" | paste -sd, -)
+      error "migrate service '$service' has a fixed IP address, so a one-off migration container cannot start${siblings:+ (use a service with the same image: $siblings)}"
+    fi
+    if is_protected_service "$service"; then
+      error "migrate service '$service' is protected; migrations would start a second copy of it"
+    fi
+  done
+  for service in "${PROTECTED[@]}"; do
     [[ $(yq ".services | has(\"$service\")" "$compose") == true ]] \
-      || error "migrate service '$service' is not defined in $COMPOSE_FILE"
+      || error "protected service '$service' is not defined in $COMPOSE_FILE"
   done
 
   local external has_traefik
@@ -165,11 +179,40 @@ check_gitignore() {
   git -C "$PROJECT_DIR" check-ignore -q .kit/render || warn ".kit/ is not gitignored; rendered env files could be committed"
 }
 
+is_protected_service() {
+  local p
+  for p in "${PROTECTED[@]}"; do [[ $p == "$1" ]] && return 0; done
+  return 1
+}
+
+# CI runs the kit version named in the project's workflow, which may not be this one.
+check_kit_versions() {
+  local workflows=$PROJECT_DIR/.github/workflows refs ref major
+  [[ -d $workflows ]] || return 0
+  refs=$(grep -rhoE 'alexisselorm/deploykit/\.github/workflows/deploy\.yml@[A-Za-z0-9._-]+|kit-ref:[[:space:]]*[A-Za-z0-9._-]+' "$workflows" 2>/dev/null \
+    | sed -E 's/.*@//; s/kit-ref:[[:space:]]*//' | sort -u)
+  [[ -n $refs ]] || return 0
+  major=v${KIT_VERSION%%.*}
+  info "this machine runs deploykit $KIT_VERSION; CI runs $(paste -sd' ' <<<"$refs")"
+  if (($(wc -l <<<"$refs") > 1)); then
+    warn "the workflow's uses: ref and kit-ref differ; keep them equal"
+  fi
+  while IFS= read -r ref; do
+    [[ $ref == "$major" || $ref == "v$KIT_VERSION" || $ref == "$major".* ]] \
+      || warn "CI runs deploykit $ref but this machine runs $KIT_VERSION; they may behave differently"
+    if ((${#PROTECTED[@]})) && [[ $ref =~ ^v([0-9]+)\.([0-9]+)(\.[0-9]+)?$ ]] \
+      && ((BASH_REMATCH[1] < 2 || (BASH_REMATCH[1] == 2 && BASH_REMATCH[2] < 1))); then
+      error "the manifest lists protected services, which CI's deploykit $ref ignores (needs 2.1.0 or later)"
+    fi
+  done <<<"$refs"
+}
+
 run_check() {
   load_manifest
   check_compose
   check_env_files
   check_gitignore
+  check_kit_versions
   if ((${#ERRORS[@]})); then
     local e
     for e in "${ERRORS[@]}"; do err "$e"; done
@@ -223,6 +266,7 @@ render_stage() {
       printf 'KIT_COMPOSE_FILE=%q\n' "$COMPOSE_FILE"
       printf 'KIT_WAIT_TIMEOUT=%q\n' "$WAIT_TIMEOUT"
       printf 'KIT_IMAGE_NS=%q\n' "deploykit/$APP"
+      printf 'KIT_PROTECTED=%q\n' "${PROTECTED[*]}"
     } >"$out/.kit/plan.env"
     local i
     : >"$out/.kit/migrations"
@@ -360,6 +404,35 @@ cmd_env_set() {
       | sops set --input-type dotenv --output-type dotenv --value-stdin "$PROJECT_DIR/$enc" "[\"$key\"]" \
       || die "could not set $key in $enc"
     ok "set $key in $KIT_ENV's $file"
+  done
+}
+
+cmd_env_unset() {
+  local path=${1:-} key=${2:-}
+  (($# == 2)) && [[ $key =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || die "usage: kit env unset ENV_FILE KEY [--env ENV]"
+  require_valid_manifest
+  need sops
+  path=$(require_env_file_arg "$path")
+
+  local targets=("$path:$key") group member
+  for group in "${MATCH_GROUPS[@]}"; do
+    [[ " $group " == *" $path:$key "* ]] || continue
+    for member in $group; do [[ $member == "$path:$key" ]] || targets+=("$member"); done
+    warn "$path:$key is listed under match; unsetting every key in its group (remove the group from $MANIFEST_REL too)"
+  done
+
+  local file enc
+  for member in "${targets[@]}"; do
+    file=${member%%:*} key=${member#*:}
+    enc=$(encrypted_path "$file")
+    [[ -f $PROJECT_DIR/$enc ]] || die "$enc does not exist"
+    if ! encrypted_keys "$PROJECT_DIR/$enc" | grep -qx "$key"; then
+      info "$KIT_ENV's $file has no $key"
+      continue
+    fi
+    sops unset --input-type dotenv --output-type dotenv "$PROJECT_DIR/$enc" "[\"$key\"]" \
+      || die "could not unset $key in $enc"
+    ok "removed $key from $KIT_ENV's $file"
   done
 }
 

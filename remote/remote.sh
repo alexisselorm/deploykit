@@ -2,9 +2,11 @@
 # Runs on the server from <app dir>/.kit/. Needs only bash, docker compose and flock.
 #
 # A release is the exact set of images the stack ran, kept as local tags
-# <KIT_IMAGE_NS>:<service>-current and -previous. That makes rollback independent of how
-# images are tagged upstream (per-service builds, :latest, pinned tags all work), and the
-# tags stop `docker image prune` from deleting what a rollback needs.
+# <KIT_IMAGE_NS>:<service>-current and -previous, so rollback works however images are tagged
+# upstream and prune never deletes what a rollback needs. Restoring a release re-points each
+# service's own image reference at the release's image instead of overriding the reference:
+# compose only recreates a container whose image or config actually changes, and an override
+# with a different image name would recreate every container, live sessions included.
 set -euo pipefail
 
 APP_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -12,8 +14,11 @@ cd "$APP_DIR"
 # shellcheck source=/dev/null
 source .kit/plan.env
 STATE=.kit/state
-PIN_FILE=.kit/pinned.yml
+INCOMING=.kit/incoming
+BACKUP=.kit/backup
 mkdir -p "$STATE"
+read -r -a PROTECTED <<<"${KIT_PROTECTED:-}"
+MIGRATION_FAILED=""
 
 log() { printf '[%s] %s\n' "$KIT_APP" "$*" >&2; }
 die() { log "error: $*"; exit 1; }
@@ -22,14 +27,24 @@ label_of() { cat "$STATE/$1" 2>/dev/null || true; }
 
 # No -p: compose names the project after this directory, exactly as a manual
 # `docker compose` here would, so existing stacks and container_names keep matching.
-compose() {
-  local files=(-f "$KIT_COMPOSE_FILE")
-  if [[ ${KIT_USE_PIN:-} == 1 ]]; then files+=(-f "$PIN_FILE"); fi
-  docker compose "${files[@]}" "$@"
-}
+compose() { docker compose -f "$KIT_COMPOSE_FILE" "$@"; }
 
 release_tag() { printf '%s:%s-%s' "$KIT_IMAGE_NS" "$1" "$2"; }
 has_image() { docker image inspect "$1" >/dev/null 2>&1; }
+image_id() { docker image inspect --format '{{.Id}}' "$1" 2>/dev/null; }
+
+is_protected() {
+  local p
+  for p in "${PROTECTED[@]}"; do [[ $p == "$1" ]] && return 0; done
+  return 1
+}
+
+managed_services() {
+  local service
+  while IFS= read -r service; do
+    is_protected "$service" || printf '%s\n' "$service"
+  done < <(compose config --services)
+}
 
 running_image() {
   local container
@@ -38,41 +53,70 @@ running_image() {
   docker inspect --format '{{.Image}}' "$container"
 }
 
-services() { compose config --services; }
+# `config --images <service>` also lists the service's dependencies, so read the one image
+# from the JSON model instead. Compose indents it with Go's fixed two-space layout, which lets
+# awk find it without jq on the server.
+service_ref() {
+  local config=${CONFIG_JSON:-}
+  [[ -n $config ]] || config=$(compose config --format json)
+  awk -v s="$1" '
+    $0 == "  \"services\": {" { in_services = 1; next }
+    in_services && ($0 == "  }," || $0 == "  }") { exit }
+    in_services && $0 == "    \"" s "\": {" { in_service = 1; next }
+    in_service && /^    }/ { exit }
+    in_service && /^      "image": "/ { line = $0; sub(/^      "image": "/, "", line); sub(/",?$/, "", line); print line; exit }
+  ' <<<"$config"
+}
 
-# Returns 0 when every running service already matches <slot>.
+# Returns 0 when every running managed service already matches <slot>.
 matches_release() {
   local slot=$1 service id
   while IFS= read -r service; do
     id=$(running_image "$service") || continue
-    has_image "$(release_tag "$service" "$slot")" || return 1
-    [[ $id == "$(docker image inspect --format '{{.Id}}' "$(release_tag "$service" "$slot")")" ]] || return 1
-  done < <(services)
+    [[ $id == "$(image_id "$(release_tag "$service" "$slot")")" ]] || return 1
+  done < <(managed_services)
 }
 
 have_release() {
-  local slot=$1 service found=1
+  local slot=$1 service
   while IFS= read -r service; do
-    has_image "$(release_tag "$service" "$slot")" && found=0
-  done < <(services)
-  return $found
+    has_image "$(release_tag "$service" "$slot")" && return 0
+  done < <(managed_services)
+  return 1
 }
 
-write_pin() {
-  local slot=$1 service ref
-  {
-    echo "services:"
-    while IFS= read -r service; do
-      ref=$(release_tag "$service" "$slot")
-      has_image "$ref" || continue
-      printf '  %s:\n    image: %s\n' "$service" "$ref"
-    done < <(services)
-  } >"$PIN_FILE"
+up_managed() {
+  local services
+  mapfile -t services < <(managed_services)
+  if ((${#PROTECTED[@]})); then
+    # Starts protected services only when they are missing; never recreates them.
+    compose up -d --no-recreate "${PROTECTED[@]}"
+    compose up -d --wait --wait-timeout "$KIT_WAIT_TIMEOUT" --remove-orphans --no-deps "$@" "${services[@]}"
+  else
+    compose up -d --wait --wait-timeout "$KIT_WAIT_TIMEOUT" --remove-orphans "$@"
+  fi
 }
 
-start_pinned() {
-  write_pin "$1"
-  KIT_USE_PIN=1 compose up -d --wait --wait-timeout "$KIT_WAIT_TIMEOUT" --remove-orphans --pull never
+restore_release() {
+  local slot=$1 service tag ref target
+  # Resolve references as the restored files name them, not as the failed deploy's --tag did,
+  # so no tag is left naming an image it never held.
+  unset IMAGE_TAG
+  local CONFIG_JSON
+  CONFIG_JSON=$(compose config --format json)
+  while IFS= read -r service; do
+    tag=$(release_tag "$service" "$slot")
+    has_image "$tag" || continue
+    ref=$(service_ref "$service")
+    if [[ -z $ref || $ref == *@* ]]; then
+      log "cannot restore $service: its image '$ref' is pinned by digest"
+      continue
+    fi
+    target=$(image_id "$tag")
+    [[ $(image_id "$ref") == "$target" ]] || docker tag "$target" "$ref"
+  done < <(managed_services)
+  up_managed --pull never
+  touch "$STATE/restored"
 }
 
 promote_running_to_current() {
@@ -81,14 +125,51 @@ promote_running_to_current() {
     while IFS= read -r service; do
       has_image "$(release_tag "$service" current)" \
         && docker tag "$(release_tag "$service" current)" "$(release_tag "$service" previous)"
-    done < <(services)
+    done < <(managed_services)
     label_of current >"$STATE/previous"
   fi
   while IFS= read -r service; do
     id=$(running_image "$service") || continue
     docker tag "$id" "$(release_tag "$service" current)"
-  done < <(services)
+  done < <(managed_services)
   echo "$label" >"$STATE/current"
+}
+
+# New files arrive in .kit/incoming. They replace the live ones only for this deploy; the
+# replaced files are kept so a failed migration or health check can put them back.
+apply_incoming() {
+  [[ -d $INCOMING ]] || die "nothing uploaded to deploy"
+  rm -rf "$BACKUP"
+  mkdir -p "$BACKUP"
+  : >"$BACKUP/.new-files"
+  local file
+  while IFS= read -r -d '' file; do
+    file=${file#./}
+    if [[ -e $file ]]; then
+      mkdir -p "$BACKUP/$(dirname "$file")"
+      cp -p "$file" "$BACKUP/$file"
+    else
+      printf '%s\n' "$file" >>"$BACKUP/.new-files"
+    fi
+    mkdir -p "$(dirname "$file")"
+    cp -p "$INCOMING/$file" "$file"
+  done < <(cd "$INCOMING" && find . -type f -print0)
+  rm -rf "$INCOMING"
+}
+
+restore_files() {
+  [[ -d $BACKUP ]] || return 0
+  local file
+  while IFS= read -r -d '' file; do
+    file=${file#./}
+    [[ $file == .new-files ]] && continue
+    cp -p "$BACKUP/$file" "$file"
+  done < <(cd "$BACKUP" && find . -type f -print0)
+  while IFS= read -r file; do
+    [[ -n $file ]] && rm -f "$file"
+  done <"$BACKUP/.new-files"
+  rm -rf "$BACKUP"
+  log "restored the previous compose and env files"
 }
 
 REGISTRY=""
@@ -113,13 +194,18 @@ lock() {
   flock -n 9 || die "another deploy or rollback of $KIT_APP is running"
 }
 
+# On a live stack the dependencies are already up, and letting `run` start them would
+# recreate any whose config changed in this deploy.
 run_migrations() {
-  local service command
+  local service command no_deps=()
+  [[ -z $(compose ps -q 2>/dev/null) ]] || no_deps=(--no-deps)
   while IFS=$'\t' read -r service command; do
     [[ -n $service ]] || continue
     log "migrating: $service: $command"
-    compose run --rm -T "$service" sh -c "$command" </dev/null \
-      || die "migration failed in $service; the running release was not touched"
+    if ! compose run --rm -T "${no_deps[@]}" "$service" sh -c "$command" </dev/null; then
+      MIGRATION_FAILED=$service
+      return 1
+    fi
   done <.kit/migrations
 }
 
@@ -139,13 +225,24 @@ deploy() {
     promote_running_to_current "release running before deploykit"
   fi
 
-  rm -f "$PIN_FILE"
-  compose pull
-  run_migrations
+  apply_incoming
+  rm -f "$STATE/restored"
+  local services
+  mapfile -t services < <(managed_services)
+  if ! compose pull "${services[@]}"; then
+    restore_files
+    die "pulling images failed; nothing was changed"
+  fi
+  if ! run_migrations; then
+    restore_files
+    record "failed $label; migration in $MIGRATION_FAILED"
+    die "migration failed in $MIGRATION_FAILED; files restored, running containers untouched"
+  fi
 
-  if compose up -d --wait --wait-timeout "$KIT_WAIT_TIMEOUT" --remove-orphans; then
+  if up_managed; then
     promote_running_to_current "$label"
     record "deployed $label"
+    rm -rf "$BACKUP"
     docker image prune -f >/dev/null || true
     compose ps
     log "deployed $label"
@@ -154,11 +251,12 @@ deploy() {
 
   compose ps || true
   compose logs --tail=50 || true
+  restore_files
   if have_release current; then
     log "health check failed; restoring $(label_of current)"
-    start_pinned current || { record "failed $label; restoring $(label_of current) also failed"; die "rollback also failed"; }
+    restore_release current || { record "failed $label; restoring $(label_of current) also failed"; die "rollback also failed"; }
     record "failed $label; restored $(label_of current)"
-    die "deploy of $label failed; restored $(label_of current)"
+    die "deploy of $label failed; restored $(label_of current) and its files"
   fi
   record "failed $label; nothing to roll back to"
   die "deploy of $label failed and there is no earlier release to roll back to"
@@ -169,7 +267,7 @@ rollback() {
   local from to
   from=$(label_of current) to=$(label_of previous)
   log "rolling back from $from to $to"
-  start_pinned previous || die "rollback to $to failed"
+  restore_release previous || die "rollback to $to failed"
 
   local service swap
   while IFS= read -r service; do
@@ -180,21 +278,80 @@ rollback() {
       docker tag "$swap" "$(release_tag "$service" previous)"
       docker rmi "$swap" >/dev/null
     fi
-  done < <(services)
+  done < <(managed_services)
   echo "$to" >"$STATE/current"
   echo "$from" >"$STATE/previous"
   record "rolled back to $to"
   compose ps
-  log "pinned to $to; the next deploy unpins"
+  log "running $to; the next deploy pulls fresh images again"
+}
+
+project_name() {
+  if [[ -f $KIT_COMPOSE_FILE ]]; then
+    compose config 2>/dev/null | sed -n 's/^name: //p' | head -n 1
+  else
+    basename "$APP_DIR" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9_-]//g; s/^[^a-z0-9]*//'
+  fi
+}
+
+# What a deploy of the uploaded files would do, without doing it.
+plan() {
+  local tag=$1 name
+  [[ -d $INCOMING ]] || die "nothing uploaded to plan"
+  [[ -z $tag ]] || export IMAGE_TAG=$tag
+  name=$(project_name)
+  local planned=(docker compose -p "$name" --project-directory "$INCOMING" -f "$INCOMING/$KIT_COMPOSE_FILE")
+  local services=() output
+  mapfile -t services < <("${planned[@]}" config --services | while IFS= read -r s; do is_protected "$s" || echo "$s"; done)
+  if ((${#PROTECTED[@]})); then
+    output=$("${planned[@]}" --dry-run up -d --remove-orphans --no-deps "${services[@]}" 2>&1) || true
+  else
+    output=$("${planned[@]}" --dry-run up -d --remove-orphans 2>&1) || true
+  fi
+  rm -rf "$INCOMING"
+  local action line recreate=() create=() unchanged=() other=()
+  while IFS= read -r line; do
+    [[ $line =~ Container[[:space:]]+([^[:space:]]+)[[:space:]]+(Recreate|Create|Running|Start|Remove)[[:space:]]*$ ]] || continue
+    action=${BASH_REMATCH[2]}
+    case $action in
+      Recreate) recreate+=("${BASH_REMATCH[1]}") ;;
+      Create) create+=("${BASH_REMATCH[1]}") ;;
+      Running) unchanged+=("${BASH_REMATCH[1]}") ;;
+      *) other+=("${BASH_REMATCH[1]} ($action)") ;;
+    esac
+  done <<<"$output"
+  echo "project:     $name in $APP_DIR"
+  echo "recreate:    ${recreate[*]:-none}"
+  echo "create:      ${create[*]:-none}"
+  echo "unchanged:   ${unchanged[*]:-none}"
+  ((${#other[@]} == 0)) || echo "other:       ${other[*]}"
+  ((${#PROTECTED[@]} == 0)) || echo "protected:   ${PROTECTED[*]} (never pulled or recreated)"
+  echo "note: images are compared as they are on the server now; a deploy pulls first"
+}
+
+check_registry_access() {
+  local ref service
+  while IFS= read -r service; do
+    ref=$(service_ref "$service")
+    [[ ${ref%%/*} == *[.:]* ]] || continue
+    if docker manifest inspect "$ref" >/dev/null 2>&1; then
+      echo "registry:  can read ${ref%%/*}"
+    else
+      echo "registry:  cannot read $ref (no valid login on this server; CI deploys log in each run, from a laptop set KIT_REGISTRY_TOKEN and KIT_REGISTRY_USER)"
+    fi
+    return
+  done < <(managed_services)
 }
 
 status() {
-  echo "app:      $KIT_APP ($KIT_ENV, $KIT_SERVER server, traefik $KIT_TRAEFIK) in $APP_DIR"
-  echo "current:  $(label_of current)"
-  echo "previous: $(label_of previous)"
-  [[ ! -f $PIN_FILE ]] || echo "pinned:   yes (rolled back; the next deploy unpins)"
+  echo "app:       $KIT_APP ($KIT_ENV, $KIT_SERVER server, traefik $KIT_TRAEFIK) in $APP_DIR"
+  echo "current:   $(label_of current)"
+  echo "previous:  $(label_of previous)"
+  [[ ! -f $STATE/restored ]] || echo "restored:  yes (images point at a recorded release; the next deploy pulls again)"
+  ((${#PROTECTED[@]} == 0)) || echo "protected: ${PROTECTED[*]}"
+  check_registry_access || true
   echo
-  KIT_USE_PIN=$([[ -f $PIN_FILE ]] && echo 1) compose ps
+  compose ps
   echo
   tail -n 5 "$STATE/history" 2>/dev/null || true
 }
@@ -202,7 +359,7 @@ status() {
 action=${1:-}
 shift || true
 tag=""
-if [[ $action == deploy && -n ${1:-} && $1 != --* ]]; then
+if [[ $action == deploy || $action == plan ]] && [[ -n ${1:-} && $1 != --* ]]; then
   tag=$1
   shift
   [[ $tag =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] || die "invalid tag: '$tag'"
@@ -215,12 +372,16 @@ fi
 (($# == 0)) || die "unexpected arguments: $*"
 
 case $action in
-  deploy | rollback)
+  deploy | rollback | plan)
     lock
     preflight
     if [[ -n ${login_registry:-} ]]; then registry_login "$login_registry" "$login_user"; fi
-    if [[ $action == deploy ]]; then deploy "$tag"; else rollback; fi
+    case $action in
+      deploy) deploy "$tag" ;;
+      rollback) rollback ;;
+      plan) plan "$tag" ;;
+    esac
     ;;
   status) status ;;
-  *) die "usage: remote.sh deploy [TAG] | rollback | status [--login REGISTRY USER]" ;;
+  *) die "usage: remote.sh deploy [TAG] | plan [TAG] | rollback | status [--login REGISTRY USER]" ;;
 esac

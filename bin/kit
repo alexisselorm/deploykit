@@ -16,6 +16,8 @@ source "$KIT_ROOT/lib/deploy.sh"
 source "$KIT_ROOT/lib/init.sh"
 # shellcheck source=SCRIPTDIR/../lib/server.sh
 source "$KIT_ROOT/lib/server.sh"
+# shellcheck source=SCRIPTDIR/../lib/ci.sh
+source "$KIT_ROOT/lib/ci.sh"
 
 usage() {
   cat <<'EOF'
@@ -25,7 +27,9 @@ usage: kit [-C DIR] COMMAND [--env ENV] [options]
                                set up a project or environment; --server also records a move
   check                        compare env files with their .example files, compose and manifest
   render [--out DIR]           decrypt env files into a deploy bundle (default .kit/render/ENV)
-  deploy [--tag TAG]           render, upload, deploy; restores the running release if unhealthy
+  deploy [--tag TAG] [--dry-run]
+                               render, upload, deploy; restores the running release and its
+                               files if unhealthy. --dry-run lists what would be recreated
   rollback                     switch the server back to the previous release
   status                       show the running release on the server
 
@@ -35,14 +39,16 @@ usage: kit [-C DIR] COMMAND [--env ENV] [options]
   env list                     keys per env file against its .example
   env set FILE KEY [--generate hex32|hex64|base64-32]
                                value from stdin; also sets keys listed with it under match
+  env unset FILE KEY           remove a variable (and the keys listed with it under match)
   env edit FILE                open a decrypted env file in $EDITOR
 
   server traefik --email ADDR  install the server-wide Traefik on an own server
+  ci known-hosts               host key lines for the VPS_KNOWN_HOSTS secret
 
   version
 
-ENV defaults to prod. Server comes from VPS_HOST/VPS_USER/VPS_PORT or
-environments.ENV in deploy/manifest.yml.
+ENV defaults to prod. The server comes from environments.ENV in deploy/manifest.yml;
+VPS_HOST, VPS_USER and VPS_PORT only fill fields the manifest leaves out.
 EOF
 }
 
@@ -92,7 +98,16 @@ main() {
         diff) cmd_env_diff "$@" ;;
         list) cmd_env_list "$@" ;;
         set) cmd_env_set "$@" ;;
+        unset) cmd_env_unset "$@" ;;
         edit) cmd_env_edit "$@" ;;
+        *) usage >&2; exit 2 ;;
+      esac
+      ;;
+    ci)
+      local sub=${1:-}
+      (($#)) && shift
+      case $sub in
+        known-hosts) cmd_ci_known_hosts "$@" ;;
         *) usage >&2; exit 2 ;;
       esac
       ;;

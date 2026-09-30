@@ -20,10 +20,12 @@ cmd_render() {
 }
 
 require_target() {
-  [[ -n $TARGET_HOST ]] || die "no server for $KIT_ENV: set VPS_HOST or environments.$KIT_ENV.host in $MANIFEST_REL"
-  [[ -n $TARGET_USER ]] || die "no SSH user for $KIT_ENV: set VPS_USER or environments.$KIT_ENV.user in $MANIFEST_REL"
+  [[ -n $TARGET_HOST ]] || die "no server for $KIT_ENV: set environments.$KIT_ENV.host in $MANIFEST_REL (or VPS_HOST)"
+  [[ -n $TARGET_USER ]] || die "no SSH user for $KIT_ENV: set environments.$KIT_ENV.user in $MANIFEST_REL (or VPS_USER)"
   [[ $TARGET_PORT =~ ^[0-9]+$ ]] || die "invalid SSH port: $TARGET_PORT"
   need ssh
+  # CI masks secret values in logs, so name where each part came from as well.
+  info "target: $TARGET_USER@$TARGET_HOST:$TARGET_PORT $REMOTE_DIR (host from ${TARGET_SOURCE[host]}, user from ${TARGET_SOURCE[user]}, port from ${TARGET_SOURCE[port]})"
 }
 
 ssh_target() {
@@ -46,11 +48,30 @@ remote_run() {
   fi
 }
 
+# Files land in .kit/incoming; the server swaps them in only as part of a deploy.
+upload_bundle() {
+  local stage=$1 dir kit
+  dir=$(printf '%q' "$REMOTE_DIR")
+  kit=$dir/.kit
+  info "uploading to $TARGET_USER@$TARGET_HOST:$REMOTE_DIR"
+  tar -C "$stage" -czf - . | ssh_target "umask 077 && mkdir -p $kit && rm -rf $kit/incoming && mkdir $kit/incoming \
+    && tar -xzf - -C $kit/incoming \
+    && mv -f $kit/incoming/.kit/remote.sh $kit/incoming/.kit/plan.env $kit/incoming/.kit/migrations $kit/ \
+    && rm -rf $kit/incoming/.kit" || die "upload failed"
+}
+
+registry_hint() {
+  [[ -z ${KIT_REGISTRY_TOKEN:-} && -z ${GITHUB_ACTIONS:-} ]] || return 0
+  grep -qE 'image:[[:space:]]*"?ghcr\.io/' "$PROJECT_DIR/$COMPOSE_FILE" || return 0
+  info "no KIT_REGISTRY_TOKEN: the server pulls with whatever registry login it already has (see kit status)"
+}
+
 cmd_deploy() {
-  local tag="" tag_given=0
+  local tag="" tag_given=0 dry_run=0
   while (($#)); do
     case $1 in
       --tag) tag=${2:-}; tag_given=1; shift 2 || die "--tag needs a value" ;;
+      --dry-run) dry_run=1; shift ;;
       *) die "unknown option for deploy: $1" ;;
     esac
   done
@@ -71,12 +92,13 @@ cmd_deploy() {
   trap "rm -rf -- '$stage'" EXIT
   render_stage "$stage"
 
-  local dir
-  dir=$(printf '%q' "$REMOTE_DIR")
-  info "uploading to $TARGET_USER@$TARGET_HOST:$REMOTE_DIR"
-  tar -C "$stage" -czf - . | ssh_target "umask 077 && mkdir -p $dir && tar -xzf - -C $dir" \
-    || die "upload failed"
-
+  upload_bundle "$stage"
+  if ((dry_run)); then
+    info "dry run: nothing is pulled, migrated or recreated"
+    remote_run plan ${tag:+"$tag"}
+    return
+  fi
+  registry_hint
   info "deploying ${tag:-the images named in $COMPOSE_FILE}"
   remote_run deploy ${tag:+"$tag"}
 }

@@ -93,3 +93,18 @@ setup() {
   [[ $output == *"env/db.env: POSTGRES_PASSWORD differs"* ]]
   [[ $output != *"secret-value"* && $output != *"server-pw"* ]]
 }
+
+@test "unset removes a key and nothing else" {
+  before=$(decrypted env/api.env | grep -v '^SMTP_PASSWORD=')
+  kit env unset env/api.env SMTP_PASSWORD
+  run value_of env/api.env SMTP_PASSWORD
+  [ -z "$output" ]
+  [ "$(decrypted env/api.env)" = "$before" ]
+}
+
+@test "unset removes every key listed with it under match" {
+  run kit env unset env/api.env INTERNAL_TOKEN
+  [[ $output == *"listed under match"* ]]
+  run value_of env/worker.env API_AUTH_TOKEN
+  [ -z "$output" ]
+}
