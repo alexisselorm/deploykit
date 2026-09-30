@@ -119,7 +119,7 @@ svg .ld { stroke: var(--graphite); stroke-width: 1.1; fill: none; stroke-dasharr
 <!-- ============================ COVER ============================ -->
 <section class="cover">
   <div class="band"></div>
-  <div class="kicker">Operator’s Manual · Version 2.1</div>
+  <div class="kicker">Operator’s Manual · Version 2.1.1</div>
   <h1>deploykit</h1>
   <div class="sub">Encrypted configuration, health-gated deploys and one-step rollback for docker-compose projects on your own servers.</div>
   <svg viewBox="0 0 620 170" aria-hidden="true">
@@ -677,7 +677,7 @@ kit deploy --env staging</code></pre>
 <p>The compose file, every managed env file (decrypted) and any <code>files:</code> from the manifest land in <code>.kit/incoming</code>; <code>.kit/remote.sh</code>, <code>.kit/plan.env</code> and <code>.kit/migrations</code> go into <code>.kit/</code>. The server swaps the incoming files into place only as part of the deploy and keeps the ones they replace; a failed pull, migration or health check puts those back. The temporary bundle on your side is deleted when the command ends. Files the kit does not manage are left alone.</p>
 
 <h3>Dry run</h3>
-<p><code>kit deploy --dry-run</code> uploads the bundle, asks compose what it would do with it, prints the services it would recreate, create or leave running, and deletes the upload. Nothing is pulled, migrated or recreated. It compares against images already on the server: an image pushed since the last deploy only shows up once a real deploy has pulled it. Run it before the first kit deploy of a live stack and after any change to the compose file.</p>
+<p><code>kit deploy --dry-run</code> uploads a copy of the bundle to <code>.kit/dryrun</code>, runs that copy’s script against the live app directory, prints the services compose would recreate, create or leave running, and deletes the copy. Nothing is pulled, migrated or recreated, and neither the live env files nor the kit files installed on the server change. It compares against images already on the server: an image pushed since the last deploy only shows up once a real deploy has pulled it. Run it before the first kit deploy of a live stack and after any change to the compose file.</p>
 
 <h3>Protected services</h3>
 <p>Services listed under <code>protected:</code> are never pulled, recreated or rolled back. The kit starts them only when they are missing, and brings everything else up with <code>--no-deps</code> so compose cannot touch them as a dependency either. Use it for containers whose restart has a cost beyond downtime, such as a terminal holding a broker session. Updating a protected service is a deliberate, manual step in the app directory.</p>
@@ -991,6 +991,7 @@ jobs:
   <tr><td><code>VPS_KNOWN_HOSTS</code></td><td><code>kit ci known-hosts | gh secret set VPS_KNOWN_HOSTS</code>, after comparing the printed fingerprints with the server’s own. It holds both host forms ssh looks up, so it survives a port change.</td></tr>
   <tr><td><code>VPS_HOST</code>, <code>VPS_USER</code> or <code>VPS_USERNAME</code>, <code>VPS_PORT</code></td><td>Only used where the manifest has no <code>host</code>/<code>user</code>/<code>port</code></td></tr>
 </table>
+<p>A deploy that is still waiting when a newer one for the same repository and environment arrives is cancelled by GitHub, which keeps only the newest waiting run. It shows as “cancelled” in the Actions list, and GitHub’s message quotes the group name: <em>a newer deploy supersedes a waiting one</em>. Nothing is lost: the newer run deploys a later commit that includes the cancelled one’s changes. A deploy that has already started is never cancelled.</p>
 <p>The job’s log shows the resolved target and where each part came from, even though secret values are masked. <code>kit check</code> prints the kit version the workflow runs next to your local one.</p>
 <p>Secrets defined on a GitHub Environment named after the kit environment override repository secrets, and that Environment’s protection rules (required reviewers, branch restrictions) apply to every deploy.</p>
 
@@ -1061,7 +1062,8 @@ gh secret set DEPLOYKIT_SSH_KEY -R &lt;owner&gt;/&lt;project&gt; &lt; deploykit-
   <tr><td><code>docker login to ghcr.io failed</code></td><td>Token lacks <code>packages: read</code></td><td>Grant it in the calling job</td></tr>
   <tr><td><code>migration failed in api; files restored</code></td><td>Migration command failed</td><td>Old release and files in place; fix and redeploy</td></tr>
   <tr><td><code>pulling images failed; nothing was changed</code></td><td>Registry unreachable or no login</td><td><code>kit status</code>; set <code>KIT_REGISTRY_TOKEN</code> for laptop deploys</td></tr>
-  <tr><td><code>registry: cannot read …</code></td><td>Server has no valid registry login</td><td>Deploy from CI, or pass a token (11.8)</td></tr>
+  <tr><td><code>registry: cannot read …</code></td><td>Server has no valid login for that registry</td><td>Deploy from CI, or pass a token (11.8)</td></tr>
+  <tr><td>A CI deploy shows “cancelled”, “a newer deploy supersedes a waiting one”</td><td>A newer deploy was queued behind the running one</td><td>Nothing; the newer run deploys a later commit</td></tr>
   <tr><td><code>deploy of … failed; restored …</code></td><td>Health checks failed or timed out</td><td>Read the printed logs; fix; redeploy</td></tr>
   <tr><td><code>no earlier release to roll back to</code></td><td>First deploy to an empty server failed</td><td>Fix the cause; nothing was running before</td></tr>
   <tr><td><code>no previous release recorded</code></td><td>Only one release exists</td><td>Nothing to roll back to</td></tr>

@@ -125,8 +125,9 @@ use it for anything holding a live session that a restart would drop. Migrations
 stack run with `--no-deps`, so they never restart dependencies. Migration services cannot use
 a fixed IP address; `kit check` names another service with the same image.
 
-`--dry-run` compares the uploaded files with images already on the server; images pushed
-since the last deploy are only seen after a real deploy pulls them.
+`--dry-run` uploads a copy to `.kit/dryrun` and deletes it afterwards; the live files and the
+kit's installed server files are never replaced. It compares with images already on the
+server, so images pushed since the last deploy are only seen after a real deploy pulls them.
 
 Migrations must stay compatible with the previous release: a rollback runs the old code
 against the migrated database.
@@ -143,7 +144,8 @@ token with only `read:packages`:
 KIT_REGISTRY_USER=<you> KIT_REGISTRY_TOKEN=<token> kit deploy
 ```
 
-`kit status` says whether the server can currently read the registry.
+`kit status` tries to read one image from each registry host the stack pulls from (public
+Docker Hub images are skipped) and says whether the server's login works.
 
 ## Shared VPS and own server
 
@@ -189,7 +191,9 @@ Build workflows stay as they are. The deploy job becomes:
 ```
 
 It also takes `action: rollback` and an optional `tag`. Deploys are serialised per repository
-and environment. `kit check` prints the kit version CI runs next to the local one, and fails
+and environment. GitHub keeps only the newest waiting run, so a deploy still waiting when a
+newer one arrives shows as cancelled ("a newer deploy supersedes a waiting one"); the newer
+run deploys a later commit that includes its changes. `kit check` prints the kit version CI runs next to the local one, and fails
 if the manifest uses a key that CI's pinned version predates. See [examples/sample-app](examples/sample-app) for per-service workflows
 calling a shared `deploy.yml`.
 
