@@ -113,6 +113,7 @@ Repository or environment secrets:
 
 | Secret | |
 |---|---|
+| `DEPLOYKIT_SSH_KEY` | private half of deploykit's read-only deploy key |
 | `SOPS_AGE_KEY` | CI's age private key (`AGE-SECRET-KEY-...`) |
 | `VPS_SSH_KEY` | private key for the deploy user |
 | `VPS_KNOWN_HOSTS` | output of `ssh-keyscan -p <port> <host>`, captured once |
@@ -121,8 +122,16 @@ Repository or environment secrets:
 The deploy job runs in the GitHub Environment named after the kit environment, so approval
 rules and client-specific secrets go there. The caller job must grant `packages: read`.
 
-If this repository is private, only repositories it shares access with can call the
-workflow (Settings → Actions → Access); client repositories under other accounts cannot.
+This repository is private. Repositories owned by the same account can call the workflow
+(Settings → Actions → Access is set to "user"); client repositories under other accounts
+cannot. The workflow checks out the kit with `DEPLOYKIT_SSH_KEY`, because a caller's
+`GITHUB_TOKEN` cannot read another private repository:
+
+```bash
+ssh-keygen -t ed25519 -N '' -C deploykit-ci -f deploykit-ci
+gh repo deploy-key add deploykit-ci.pub -R alexisselorm/deploykit -t deploykit-ci   # read-only
+gh secret set DEPLOYKIT_SSH_KEY -R <owner>/<project> < deploykit-ci                 # per project
+```
 
 ## Without the kit
 
