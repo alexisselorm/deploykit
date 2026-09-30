@@ -4,7 +4,7 @@ load helpers
 
 setup() {
   setup_project
-  init_secrets
+  init_env
   setup_fake_server
 }
 
@@ -22,8 +22,8 @@ setup() {
   [ "$status" -ne 0 ]
 }
 
-@test "deploy.dir puts the app where it already lives" {
-  yq -i '.deploy.dir = "morehouse"' deploy/manifest.yml
+@test "environments.prod.dir puts the app where it already lives" {
+  yq -i '.environments.prod.dir = "morehouse"' deploy/manifest.yml
   kit deploy --tag sha-aaa
   [ -f "$REMOTE_HOME/morehouse/.kit/remote.sh" ]
   APP_DIR_REL=morehouse
@@ -31,10 +31,10 @@ setup() {
 }
 
 @test "server directory cannot escape upwards" {
-  yq -i '.deploy.dir = "../etc"' deploy/manifest.yml
+  yq -i '.environments.prod.dir = "../etc"' deploy/manifest.yml
   run kit deploy --tag sha-aaa
   [ "$status" -eq 1 ]
-  [[ $output == *"server directory not allowed"* ]]
+  [[ $output == *"dir not allowed"* ]]
 }
 
 @test "without --tag the compose file decides which images run" {
@@ -160,10 +160,17 @@ setup() {
   grep -q 'logout ghcr.io' "$DOCKER_LOG"
 }
 
-@test "shared mode refuses a server without traefik-public" {
+@test "a shared server without traefik-public points at its admin" {
   NO_TRAEFIK=1 run kit deploy --tag sha-aaa
   [ "$status" -ne 0 ]
-  [[ $output == *"traefik-public network does not exist"* ]]
+  [[ $output == *"shared server; its Traefik is missing"* ]]
+}
+
+@test "an own server without traefik-public points at kit server traefik" {
+  yq -i '.environments.prod.server = "own"' deploy/manifest.yml
+  NO_TRAEFIK=1 run kit deploy --tag sha-aaa
+  [ "$status" -ne 0 ]
+  [[ $output == *"kit server traefik --email"* ]]
 }
 
 @test "tags that could inject shell are rejected before connecting" {
@@ -174,7 +181,7 @@ setup() {
 
 @test "deploy without a server fails before rendering" {
   unset VPS_HOST
-  yq -i 'del(.environments)' deploy/manifest.yml
+  yq -i 'del(.environments.prod.host)' deploy/manifest.yml
   run kit deploy --tag sha-aaa
   [ "$status" -eq 1 ]
   [[ $output == *"no server for prod"* ]]

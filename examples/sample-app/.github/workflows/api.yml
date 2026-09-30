@@ -1,0 +1,47 @@
+name: api
+
+on:
+  push:
+    branches: [main, develop]
+    tags: ["v*.*.*"]
+    paths:
+      - "api/**"
+      - ".github/workflows/api.yml"
+      - ".github/workflows/_build-image.yml"
+  workflow_dispatch:
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - run: npm ci
+        working-directory: api
+      - run: npm run build
+        working-directory: api
+      - run: npm test --if-present
+        working-directory: api
+
+  build:
+    needs: quality
+    uses: ./.github/workflows/_build-image.yml
+    permissions:
+      contents: read
+      packages: write
+    with:
+      name: api
+      context: ./api
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/deploy.yml
+    secrets: inherit

@@ -3,6 +3,7 @@
 bats_require_minimum_version 1.5.0
 
 KIT_REPO=$(cd "$BATS_TEST_DIRNAME/.." && pwd)
+FIXTURE=$KIT_REPO/tests/fixtures/server
 
 setup_project() {
   export HOME=$BATS_TEST_TMPDIR/home
@@ -19,19 +20,16 @@ setup_project() {
 
 kit() { "$KIT_REPO/bin/kit" "$@"; }
 
-init_secrets() {
-  local env=${1:-prod}
-  kit secrets init --env "$env" --recipient "$RECIPIENT" 2>/dev/null
-  kit secrets fill --env "$env" 2>/dev/null
-  printf 'smtp-pass' | kit secrets set SMTP_PASSWORD --env "$env" 2>/dev/null
-  printf 'example.com' | kit secrets set FRONTEND_DOMAIN --env "$env" 2>/dev/null
+# The example's prod environment, with values imported from the fixture server directory.
+init_env() {
+  kit init --recipient "$RECIPIENT" 2>/dev/null
+  kit env import "$FIXTURE" 2>/dev/null
 }
 
-secret_value() {
-  sops decrypt --extract "[\"$1\"]" "deploy/secrets.${2:-prod}.sops.yaml"
-}
+decrypted() { sops decrypt --input-type dotenv --output-type dotenv "deploy/${2:-prod}/$1.sops"; }
+value_of() { decrypted "$1" | grep "^$2=" | cut -d= -f2-; }
 
-# Fake server: ssh runs the command locally inside $REMOTE_HOME, docker only records calls.
+# Fake server: ssh runs the command locally inside $REMOTE_HOME.
 setup_fake_server() {
   REMOTE_HOME=$BATS_TEST_TMPDIR/remote
   SHIMS=$BATS_TEST_TMPDIR/shims
@@ -82,6 +80,7 @@ if [[ $1 == compose ]]; then
       fi
       exit 0 ;;
     up)
+      if [[ $PWD == */apps/traefik ]]; then echo started >"$FAKE_DOCKER/traefik"; exit 0; fi
       if [[ -n $pin ]]; then
         svc=""
         while IFS= read -r line; do
@@ -102,7 +101,9 @@ if [[ $1 == compose ]]; then
 fi
 
 case "$1 ${2:-}" in
-  "network inspect") [[ -z ${NO_TRAEFIK:-} ]] ;;
+  "network inspect") [[ -z ${NO_TRAEFIK:-} || -f $FAKE_DOCKER/network ]] ;;
+  "network create") touch "$FAKE_DOCKER/network" ;;
+  "ps --format") [[ -z ${PORT_443_TAKEN:-} ]] || echo "other-proxy 0.0.0.0:443->443/tcp" ;;
   "login "*) printf 'token=%s\n' "$(cat)" >>"$DOCKER_LOG" ;;
   "logout "*) exit 0 ;;
   "inspect --format") cat "$FAKE_DOCKER/running/${4#c-}" ;;
@@ -118,6 +119,12 @@ EOF
   chmod +x "$SHIMS/ssh" "$SHIMS/docker"
   export PATH=$SHIMS:$PATH
   export VPS_HOST=test.invalid VPS_USER=deploy
+}
+
+# A server whose app directory already holds the fixture env files, as a live one would.
+seed_remote_app() {
+  mkdir -p "$REMOTE_HOME/$APP_DIR_REL"
+  cp -R "$FIXTURE/." "$REMOTE_HOME/$APP_DIR_REL/"
 }
 
 APP_DIR_REL=apps/sample-app

@@ -4,10 +4,10 @@ load helpers
 
 setup() {
   setup_project
-  init_secrets
+  init_env
 }
 
-@test "complete example project passes check" {
+@test "a project whose env files match their examples passes" {
   run kit check
   [ "$status" -eq 0 ]
   [[ $output == *"consistent"* ]]
@@ -19,98 +19,71 @@ setup() {
   [ "$status" -eq 0 ]
 }
 
-@test "placeholder not declared in manifest fails" {
-  echo 'EXTRA=${NOT_DECLARED}' >>env/worker.env.tmpl
+@test "a variable added to an example but not to prod fails" {
+  echo 'NEW_SHARED_SECRET=change-me' >>env/api.env.example
   run kit check
   [ "$status" -eq 1 ]
-  [[ $output == *'env/worker.env.tmpl: ${NOT_DECLARED} is not declared'* ]]
+  [[ $output == *"NEW_SHARED_SECRET is in env/api.env.example but not in prod's env/api.env"* ]]
 }
 
-@test "declared required secret without a value fails with a hint" {
-  yq -i '.secrets.STRIPE_KEY = {"required": true}' deploy/manifest.yml
-  echo 'STRIPE_KEY=${STRIPE_KEY}' >>env/api.env.tmpl
+@test "allow_missing accepts a documented variable prod leaves unset" {
+  echo 'OPTIONAL_URL=' >>env/api.env.example
+  yq -i '.allow_missing = ["env/api.env:OPTIONAL_URL"]' deploy/manifest.yml
+  run kit check
+  [ "$status" -eq 0 ]
+}
+
+@test "a prod variable missing from the example only warns" {
+  sed -i '/^PORT=/d' env/api.env.example
+  run kit check
+  [ "$status" -eq 0 ]
+  [[ $output == *"sets PORT, which env/api.env.example does not document"* ]]
+}
+
+@test "an env file the stack reads but prod lacks fails with a hint" {
+  rm deploy/prod/env/worker.env.sops
   run kit check
   [ "$status" -eq 1 ]
-  [[ $output == *"STRIPE_KEY is missing (run: kit secrets set STRIPE_KEY --env prod)"* ]]
+  [[ $output == *"deploy/prod/env/worker.env.sops is missing"*"kit env pull"* ]]
 }
 
-@test "missing generated secret points at fill" {
-  yq -i '.secrets.NEW_TOKEN = {"generate": "hex32"}' deploy/manifest.yml
-  echo 'NEW=${NEW_TOKEN}' >>env/api.env.tmpl
+@test "every env_file form in compose is discovered" {
+  yq -i '.services.web.env_file = [{"path": "./env/web.env", "required": false}]' docker-compose.prod.yml
   run kit check
   [ "$status" -eq 1 ]
-  [[ $output == *"NEW_TOKEN is missing (run: kit secrets fill --env prod, then commit)"* ]]
+  [[ $output == *"deploy/prod/env/web.env.sops is missing"* ]]
 }
 
-@test "shell-style default expressions are rejected" {
-  echo 'MODE=${MODE:-fast}' >>env/api.env.tmpl
-  run kit check
-  [ "$status" -eq 1 ]
-  [[ $output == *'unsupported expression ${MODE:-fast}'* ]]
-}
-
-@test "quoted placeholders are rejected" {
-  echo "QUOTED='\${SMTP_PASSWORD}'" >>env/api.env.tmpl
-  run kit check
-  [ "$status" -eq 1 ]
-  [[ $output == *"must not be inside quotes"* ]]
-}
-
-@test "unknown generate kind is rejected" {
-  yq -i '.secrets.SERVICE_TOKEN = {"generate": "hex7"}' deploy/manifest.yml
-  run kit check
-  [ "$status" -eq 1 ]
-  [[ $output == *"unknown generate kind 'hex7'"* ]]
-}
-
-@test "shared mode rejects a compose file that runs its own traefik" {
+@test "traefik external rejects a compose file that runs Traefik" {
   yq -i '.services.traefik = {"image": "traefik:v3.6"}' docker-compose.prod.yml
   run kit check
   [ "$status" -eq 1 ]
-  [[ $output == *"must not run its own Traefik"* ]]
+  [[ $output == *"set traefik: bundled"* ]]
 }
 
-@test "solo mode rejects the external traefik-public network" {
-  yq -i '.mode = "solo"' deploy/manifest.yml
+@test "traefik bundled needs a Traefik service and an own server" {
+  yq -i '.traefik = "bundled"' deploy/manifest.yml
   run kit check
   [ "$status" -eq 1 ]
-  [[ $output == *"mode solo"*"traefik-public"* ]]
+  [[ $output == *"bundled cannot run on a shared server"* ]]
+  yq -i '.environments.prod.server = "own"' deploy/manifest.yml
+  run kit check
+  [[ $output == *"has no Traefik service"* ]]
 }
 
-@test "migration service must exist in compose" {
-  yq -i '.migrate[0].service = "backend"' deploy/manifest.yml
+@test "match entries must exist in their files" {
+  yq -i '.match += [["env/api.env:NOPE", "env/worker.env:API_URL"]]' deploy/manifest.yml
   run kit check
   [ "$status" -eq 1 ]
-  [[ $output == *"migrate service 'backend' is not defined"* ]]
+  [[ $output == *"prod's env/api.env has no NOPE"* ]]
 }
 
-@test "template paths cannot escape the project" {
-  yq -i '.templates += ["../outside.env.tmpl"]' deploy/manifest.yml
+@test "a plaintext env file tracked by git fails" {
+  cp "$FIXTURE/env/db.env" env/db.env
+  git add -f env/db.env
   run kit check
   [ "$status" -eq 1 ]
-  [[ $output == *"template path not allowed"* ]]
-}
-
-@test "a rendered env file tracked by git fails" {
-  echo x >env/api.env
-  git add -f env/api.env
-  run kit check
-  [ "$status" -eq 1 ]
-  [[ $output == *"env/api.env is tracked by git"* ]]
-}
-
-@test "unsupported manifest version stops immediately" {
-  yq -i '.version = 2' deploy/manifest.yml
-  run kit check
-  [ "$status" -eq 1 ]
-  [[ $output == *"unsupported version '2'"* ]]
-}
-
-@test "a project that is not set up yet says how to set it up" {
-  rm deploy/manifest.yml
-  run kit check
-  [ "$status" -eq 1 ]
-  [[ $output == *"not set up for deploykit yet"*"/dockerize"* ]]
+  [[ $output == *"env/db.env is tracked by git in plaintext"* ]]
 }
 
 @test "project names may contain underscores" {
@@ -119,16 +92,22 @@ setup() {
   [ "$status" -eq 0 ]
 }
 
-@test "optional secrets may be absent" {
-  yq -i '.secrets.S3_BUCKET = {"optional": true}' deploy/manifest.yml
-  echo 'S3_BUCKET=${S3_BUCKET}' >>env/api.env.tmpl
-  run kit check
-  [ "$status" -eq 0 ]
+@test "an unknown environment says how to add it" {
+  run kit check --env staging
+  [ "$status" -eq 1 ]
+  [[ $output == *"no environments.staging"*"kit init --env staging"* ]]
 }
 
-@test "a secret needs exactly one kind" {
-  yq -i '.secrets.SMTP_PASSWORD = {"required": true, "optional": true}' deploy/manifest.yml
+@test "a project that is not set up yet says how to set it up" {
+  rm deploy/manifest.yml
   run kit check
   [ "$status" -eq 1 ]
-  [[ $output == *"exactly one of"* ]]
+  [[ $output == *"not set up for deploykit yet"*"kit init"* ]]
+}
+
+@test "an older manifest version is refused" {
+  yq -i '.version = 1' deploy/manifest.yml
+  run kit check
+  [ "$status" -eq 1 ]
+  [[ $output == *"version '1' is not supported"* ]]
 }

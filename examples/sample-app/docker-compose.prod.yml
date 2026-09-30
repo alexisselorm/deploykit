@@ -1,8 +1,10 @@
 services:
   api:
+    container_name: ${PROJECT_NAME}-api
     image: ghcr.io/${GITHUB_REPO}/api:${IMAGE_TAG:-latest}
     restart: unless-stopped
-    env_file: ./env/api.env
+    env_file:
+      - ./env/api.env
     expose:
       - "4000"
     depends_on:
@@ -22,12 +24,15 @@ services:
     networks: [traefik-public, internal]
 
   worker:
+    container_name: ${PROJECT_NAME}-worker
     image: ghcr.io/${GITHUB_REPO}/worker:${IMAGE_TAG:-latest}
     restart: unless-stopped
-    env_file: ./env/worker.env
+    env_file:
+      - ./env/worker.env
     networks: [internal]
 
   web:
+    container_name: ${PROJECT_NAME}-web
     image: ghcr.io/${GITHUB_REPO}/web:${IMAGE_TAG:-latest}
     restart: unless-stopped
     expose:
@@ -46,9 +51,11 @@ services:
     networks: [traefik-public]
 
   db:
+    container_name: ${PROJECT_NAME}-db
     image: postgres:17-alpine
     restart: unless-stopped
-    env_file: ./env/db.env
+    env_file:
+      - ./env/db.env
     volumes:
       - db-data:/var/lib/postgresql/data
     healthcheck:

@@ -1,0 +1,25 @@
+name: deploy
+
+# Called by each service's workflow after its image is pushed, or run by hand. The kit
+# deploys whatever docker-compose.prod.yml names (latest here), records the exact images as a
+# release, and serialises deploys, so services pushed together deploy one after another.
+on:
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      action:
+        type: choice
+        options: [deploy, rollback]
+        default: deploy
+
+jobs:
+  deploy:
+    permissions:
+      contents: read
+      packages: read
+    uses: alexisselorm/deploykit/.github/workflows/deploy.yml@v2
+    with:
+      action: ${{ inputs.action || 'deploy' }}
+      environment: prod
+      kit-ref: v2
+    secrets: inherit

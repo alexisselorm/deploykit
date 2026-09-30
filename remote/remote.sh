@@ -100,9 +100,11 @@ registry_login() {
 
 preflight() {
   docker compose version >/dev/null 2>&1 || die "docker compose is not available"
-  if [[ $KIT_MODE == shared ]]; then
-    docker network inspect traefik-public >/dev/null 2>&1 \
-      || die "mode shared: the traefik-public network does not exist on this server"
+  if [[ $KIT_TRAEFIK == external ]] && ! docker network inspect traefik-public >/dev/null 2>&1; then
+    if [[ $KIT_SERVER == own ]]; then
+      die "the traefik-public network does not exist on this server; install Traefik first: kit server traefik --email <you> --env $KIT_ENV"
+    fi
+    die "the traefik-public network does not exist on this shared server; its Traefik is missing (ask the VPS admin)"
   fi
 }
 
@@ -187,7 +189,7 @@ rollback() {
 }
 
 status() {
-  echo "app:      $KIT_APP ($KIT_ENV, $KIT_MODE) in $APP_DIR"
+  echo "app:      $KIT_APP ($KIT_ENV, $KIT_SERVER server, traefik $KIT_TRAEFIK) in $APP_DIR"
   echo "current:  $(label_of current)"
   echo "previous: $(label_of previous)"
   [[ ! -f $PIN_FILE ]] || echo "pinned:   yes (rolled back; the next deploy unpins)"

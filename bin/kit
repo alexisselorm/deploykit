@@ -6,30 +6,38 @@ KIT_VERSION=$(cat "$KIT_ROOT/VERSION")
 
 # shellcheck source=SCRIPTDIR/../lib/common.sh
 source "$KIT_ROOT/lib/common.sh"
-# shellcheck source=SCRIPTDIR/../lib/manifest.sh
-source "$KIT_ROOT/lib/manifest.sh"
-# shellcheck source=SCRIPTDIR/../lib/secrets.sh
-source "$KIT_ROOT/lib/secrets.sh"
+# shellcheck source=SCRIPTDIR/../lib/project.sh
+source "$KIT_ROOT/lib/project.sh"
+# shellcheck source=SCRIPTDIR/../lib/envfiles.sh
+source "$KIT_ROOT/lib/envfiles.sh"
 # shellcheck source=SCRIPTDIR/../lib/deploy.sh
 source "$KIT_ROOT/lib/deploy.sh"
+# shellcheck source=SCRIPTDIR/../lib/init.sh
+source "$KIT_ROOT/lib/init.sh"
+# shellcheck source=SCRIPTDIR/../lib/server.sh
+source "$KIT_ROOT/lib/server.sh"
 
 usage() {
   cat <<'EOF'
 usage: kit [-C DIR] COMMAND [--env ENV] [options]
 
-  check                        validate manifest, templates, secrets and compose file
-  render [--out DIR]           write env files and deploy bundle (default .kit/render/ENV)
+  init --server own|shared [--recipient AGE_KEY]... [--dir DIR] [--project NAME]
+                               set up a project or environment; --server also records a move
+  check                        compare env files with their .example files, compose and manifest
+  render [--out DIR]           decrypt env files into a deploy bundle (default .kit/render/ENV)
   deploy [--tag TAG]           render, upload, deploy; restores the running release if unhealthy
   rollback                     switch the server back to the previous release
   status                       show the running release on the server
 
-  secrets init --recipient AGE_PUBLIC_KEY [--recipient ...]
-  secrets set KEY              value read from stdin (or prompted on a terminal)
-  secrets fill                 create missing 'generate' secrets; commit the result
-  secrets list                 declared vs stored keys, no decryption needed
-  secrets edit                 open the decrypted file in $EDITOR via sops
-  secrets import FILE [--rename FROM=TO]...
-                               bulk-set declared keys from an existing env file
+  env pull [--force]           encrypt the server's env files into deploy/ENV/ (never on disk in plaintext)
+  env import DIR               same, from a local copy of the server's app directory
+  env diff                     which keys differ between the repo and the server (no values shown)
+  env list                     keys per env file against its .example
+  env set FILE KEY [--generate hex32|hex64|base64-32]
+                               value from stdin; also sets keys listed with it under match
+  env edit FILE                open a decrypted env file in $EDITOR
+
+  server traefik --email ADDR  install the server-wide Traefik on an own server
 
   version
 
@@ -74,16 +82,25 @@ main() {
     deploy) cmd_deploy "$@" ;;
     rollback) cmd_rollback "$@" ;;
     status) cmd_status "$@" ;;
-    secrets)
+    init) cmd_init "$@" ;;
+    env)
       local sub=${1:-}
       (($#)) && shift
       case $sub in
-        init) load_manifest; cmd_secrets_init "$@" ;;
-        set) cmd_secrets_set "$@" ;;
-        fill) cmd_secrets_fill "$@" ;;
-        list) cmd_secrets_list "$@" ;;
-        edit) cmd_secrets_edit "$@" ;;
-        import) cmd_secrets_import "$@" ;;
+        pull) cmd_env_pull "$@" ;;
+        import) cmd_env_import "$@" ;;
+        diff) cmd_env_diff "$@" ;;
+        list) cmd_env_list "$@" ;;
+        set) cmd_env_set "$@" ;;
+        edit) cmd_env_edit "$@" ;;
+        *) usage >&2; exit 2 ;;
+      esac
+      ;;
+    server)
+      local sub=${1:-}
+      (($#)) && shift
+      case $sub in
+        traefik) cmd_server_traefik "$@" ;;
         *) usage >&2; exit 2 ;;
       esac
       ;;

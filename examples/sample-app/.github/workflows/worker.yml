@@ -1,0 +1,47 @@
+name: worker
+
+on:
+  push:
+    branches: [main, develop]
+    tags: ["v*.*.*"]
+    paths:
+      - "worker/**"
+      - ".github/workflows/worker.yml"
+      - ".github/workflows/_build-image.yml"
+  workflow_dispatch:
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+      - run: npm ci
+        working-directory: worker
+      - run: npm run build
+        working-directory: worker
+      - run: npm test --if-present
+        working-directory: worker
+
+  build:
+    needs: quality
+    uses: ./.github/workflows/_build-image.yml
+    permissions:
+      contents: read
+      packages: write
+    with:
+      name: worker
+      context: ./worker
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/deploy.yml
+    secrets: inherit
