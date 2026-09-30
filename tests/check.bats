@@ -105,3 +105,30 @@ setup() {
   [ "$status" -eq 1 ]
   [[ $output == *"unsupported version '2'"* ]]
 }
+
+@test "a project that is not set up yet says how to set it up" {
+  rm deploy/manifest.yml
+  run kit check
+  [ "$status" -eq 1 ]
+  [[ $output == *"not set up for deploykit yet"*"/dockerize"* ]]
+}
+
+@test "project names may contain underscores" {
+  yq -i '.project = "forex_trading_bot_connector"' deploy/manifest.yml
+  run kit check
+  [ "$status" -eq 0 ]
+}
+
+@test "optional secrets may be absent" {
+  yq -i '.secrets.S3_BUCKET = {"optional": true}' deploy/manifest.yml
+  echo 'S3_BUCKET=${S3_BUCKET}' >>env/api.env.tmpl
+  run kit check
+  [ "$status" -eq 0 ]
+}
+
+@test "a secret needs exactly one kind" {
+  yq -i '.secrets.SMTP_PASSWORD = {"required": true, "optional": true}' deploy/manifest.yml
+  run kit check
+  [ "$status" -eq 1 ]
+  [[ $output == *"exactly one of"* ]]
+}

@@ -19,7 +19,7 @@ usage: kit [-C DIR] COMMAND [--env ENV] [options]
 
   check                        validate manifest, templates, secrets and compose file
   render [--out DIR]           write env files and deploy bundle (default .kit/render/ENV)
-  deploy --tag TAG             render, upload and deploy TAG; rolls back if unhealthy
+  deploy [--tag TAG]           render, upload, deploy; restores the running release if unhealthy
   rollback                     switch the server back to the previous release
   status                       show the running release on the server
 
@@ -28,6 +28,8 @@ usage: kit [-C DIR] COMMAND [--env ENV] [options]
   secrets fill                 create missing 'generate' secrets; commit the result
   secrets list                 declared vs stored keys, no decryption needed
   secrets edit                 open the decrypted file in $EDITOR via sops
+  secrets import FILE [--rename FROM=TO]...
+                               bulk-set declared keys from an existing env file
 
   version
 
@@ -81,6 +83,7 @@ main() {
         fill) cmd_secrets_fill "$@" ;;
         list) cmd_secrets_list "$@" ;;
         edit) cmd_secrets_edit "$@" ;;
+        import) cmd_secrets_import "$@" ;;
         *) usage >&2; exit 2 ;;
       esac
       ;;

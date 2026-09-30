@@ -61,7 +61,7 @@ check_secret_presence() {
   local key
   while IFS= read -r key; do [[ -n $key ]] && stored[$key]=1; done < <(stored_secret_keys)
   for key in "${!SECRET_KIND[@]}"; do
-    [[ -v stored[$key] ]] && continue
+    [[ -v stored[$key] || ${SECRET_KIND[$key]} == optional ]] && continue
     if [[ ${SECRET_KIND[$key]} == required ]]; then
       error "$SECRETS_REL: $key is missing (run: kit secrets set $key --env $KIT_ENV)"
     else
@@ -86,9 +86,6 @@ check_compose() {
     [[ $(yq ".services | has(\"$service\")" "$compose") == true ]] \
       || error "migrate service '$service' is not defined in $COMPOSE_FILE"
   done
-
-  grep -qF '${IMAGE_TAG' "$compose" \
-    || warn "$COMPOSE_FILE never uses \${IMAGE_TAG}; deploys and rollbacks will not change image versions"
 
   local external has_traefik
   external=$(yq '.networks."traefik-public".external // false' "$compose")
@@ -145,14 +142,14 @@ substitute() {
   local rest=$1 out="" placeholder var value
   while [[ $rest =~ \$\{([A-Za-z_][A-Za-z0-9_]*)\} ]]; do
     placeholder=${BASH_REMATCH[0]} var=${BASH_REMATCH[1]}
-    if is_builtin "$var"; then value=${!var}; else value=${SECRET_VALUE[$var]}; fi
+    if is_builtin "$var"; then value=${!var}; else value=${SECRET_VALUE[$var]:-}; fi
     out+=${rest%%"$placeholder"*}${value//\$/\$\$}
     rest=${rest#*"$placeholder"}
   done
   printf '%s%s\n' "$out" "$rest"
 }
 
-# Stage layout mirrors ~/apps/<app>/ on the server.
+# Stage layout mirrors the app directory on the server.
 render_stage() {
   local out=$1
   decrypt_secrets
@@ -160,7 +157,9 @@ render_stage() {
   local key kind problem problems=0
   for key in "${!SECRET_KIND[@]}"; do
     kind=${SECRET_KIND[$key]}
-    if [[ -z ${SECRET_VALUE[$key]:-} ]]; then
+    if [[ -z ${SECRET_VALUE[$key]:-} && $kind == optional ]]; then
+      continue
+    elif [[ -z ${SECRET_VALUE[$key]:-} ]]; then
       if [[ $kind == required ]]; then
         err "$key is empty or missing in $SECRETS_REL"
       else
@@ -200,6 +199,7 @@ render_stage() {
       printf 'KIT_MODE=%q\n' "$MODE"
       printf 'KIT_COMPOSE_FILE=%q\n' "$COMPOSE_FILE"
       printf 'KIT_WAIT_TIMEOUT=%q\n' "$WAIT_TIMEOUT"
+      printf 'KIT_IMAGE_NS=%q\n' "deploykit/$APP"
     } >"$out/.kit/plan.env"
     local i
     : >"$out/.kit/migrations"
@@ -271,7 +271,7 @@ cmd_secrets_set() {
   else
     value=$(cat)
   fi
-  [[ -n $value ]] || die "empty value; nothing written"
+  [[ -n $value || ${SECRET_KIND[$key]} == optional ]] || die "empty value; nothing written"
   set_secret "$key" "$value"
   ok "set $key in $SECRETS_REL"
 }
@@ -300,7 +300,9 @@ cmd_secrets_list() {
     if [[ ! -v SECRET_KIND[$key] ]]; then
       printf '%-32s %-18s %s\n' "$key" "undeclared" "stored"
     else
-      printf '%-32s %-18s %s\n' "$key" "${SECRET_KIND[$key]}" "$([[ -v stored[$key] ]] && echo stored || echo MISSING)"
+      local state=MISSING
+      if [[ -v stored[$key] ]]; then state=stored; elif [[ ${SECRET_KIND[$key]} == optional ]]; then state=unset; fi
+      printf '%-32s %-18s %s\n' "$key" "${SECRET_KIND[$key]}" "$state"
     fi
   done
 }
@@ -310,4 +312,99 @@ cmd_secrets_edit() {
   need sops
   [[ -f $SECRETS_FILE ]] || die "$SECRETS_REL does not exist (run: kit secrets init)"
   sops edit "$SECRETS_FILE"
+}
+
+# Reads a value the way compose's env_file parser does, so what lands in the secrets file is
+# what the container actually saw.
+DOTENV_KEY="" DOTENV_VALUE="" DOTENV_NOTE=""
+parse_dotenv_line() {
+  local line=$1 raw
+  DOTENV_KEY="" DOTENV_VALUE="" DOTENV_NOTE=""
+  line=${line%$'\r'}
+  [[ $line =~ ^[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*=(.*)$ ]] || return 1
+  DOTENV_KEY=${BASH_REMATCH[2]}
+  raw=${BASH_REMATCH[3]}
+  raw=${raw#"${raw%%[![:space:]]*}"}
+  if [[ $raw == \'* ]]; then
+    [[ $raw =~ ^\'([^\']*)\' ]] || { DOTENV_NOTE="unterminated single quote"; return 0; }
+    DOTENV_VALUE=${BASH_REMATCH[1]}
+    return 0
+  fi
+  if [[ $raw == \"* ]]; then
+    [[ $raw =~ ^\"(([^\"\\]|\\.)*)\" ]] || { DOTENV_NOTE="unterminated double quote"; return 0; }
+    raw=${BASH_REMATCH[1]}
+    raw=${raw//\\\"/\"}
+    raw=${raw//\\\\/\\}
+  elif [[ $raw =~ ^(.*[^[:space:]])?[[:space:]]+#.*$ ]]; then
+    raw=${BASH_REMATCH[1]}
+  elif [[ $raw == \#* ]]; then
+    raw=""
+  fi
+  raw=${raw%"${raw##*[![:space:]]}"}
+  local unescaped=${raw//\$\$/}
+  [[ $unescaped != *\$* ]] || DOTENV_NOTE="contains a bare \$ that compose was interpolating; check the value"
+  DOTENV_VALUE=${raw//\$\$/\$}
+}
+
+cmd_secrets_import() {
+  local file="" renames=()
+  while (($#)); do
+    case $1 in
+      --rename) [[ ${2:-} =~ ^[A-Za-z_][A-Za-z0-9_]*=[A-Z_][A-Z0-9_]*$ ]] || die "--rename needs FROM=TO"; renames+=("$2"); shift 2 ;;
+      -*) die "unknown option for secrets import: $1" ;;
+      *) [[ -z $file ]] || die "import takes one file"; file=$1; shift ;;
+    esac
+  done
+  [[ -n $file ]] || die "usage: kit secrets import ENV_FILE [--rename FROM=TO]... [--env ENV]"
+  [[ -f $file ]] || die "no such file: $file"
+  require_valid_manifest
+  [[ -f $SECRETS_FILE ]] || die "$SECRETS_REL does not exist (run: kit secrets init)"
+  decrypt_secrets
+
+  declare -A rename_to=() incoming=()
+  local r
+  for r in "${renames[@]}"; do rename_to[${r%%=*}]=${r#*=}; done
+
+  local line target skipped=() problems=0
+  while IFS= read -r line || [[ -n $line ]]; do
+    parse_dotenv_line "$line" || continue
+    target=${rename_to[$DOTENV_KEY]:-$DOTENV_KEY}
+    if [[ ! -v SECRET_KIND[$target] ]]; then
+      skipped+=("$DOTENV_KEY")
+      continue
+    fi
+    if [[ $DOTENV_NOTE == unterminated* ]]; then
+      err "$DOTENV_KEY: $DOTENV_NOTE"; problems=1; continue
+    fi
+    [[ -z $DOTENV_NOTE ]] || warn "$DOTENV_KEY: $DOTENV_NOTE"
+    if [[ -v incoming[$target] && ${incoming[$target]} != "$DOTENV_VALUE" ]]; then
+      err "$target appears twice in $file with different values"; problems=1; continue
+    fi
+    if [[ -z $DOTENV_VALUE && ${SECRET_KIND[$target]} != optional ]]; then
+      warn "$DOTENV_KEY is empty in $file; not imported ($target is ${SECRET_KIND[$target]})"
+      continue
+    fi
+    local problem
+    problem=$(env_value_problem "$DOTENV_VALUE")
+    if [[ -n $problem ]]; then
+      err "$DOTENV_KEY $problem, which compose env files cannot hold"; problems=1; continue
+    fi
+    incoming[$target]=$DOTENV_VALUE
+  done <"$file"
+  ((problems == 0)) || die "nothing imported; fix the problems above"
+
+  local key label
+  for key in $(printf '%s\n' "${!incoming[@]}" | sort); do
+    if [[ -v SECRET_VALUE[$key] && ${SECRET_VALUE[$key]} == "${incoming[$key]}" ]]; then
+      info "$key unchanged"
+      continue
+    fi
+    label=set
+    [[ -v SECRET_VALUE[$key] ]] && label=replaced
+    set_secret "$key" "${incoming[$key]}"
+    ok "$key $label"
+  done
+  if ((${#skipped[@]})); then
+    info "not declared in $MANIFEST_REL, so not imported: ${skipped[*]}"
+  fi
 }

@@ -70,3 +70,61 @@ setup() {
   [[ $output == *"SERVICE_TOKEN"*"stored"* ]]
   [[ $output =~ SMTP_PASSWORD[[:space:]]+required[[:space:]]+MISSING ]]
 }
+
+@test "set accepts an empty value only for optional secrets" {
+  kit secrets init --recipient "$RECIPIENT"
+  yq -i '.secrets.S3_BUCKET = {"optional": true}' deploy/manifest.yml
+  printf '' | kit secrets set S3_BUCKET
+  [ "$(secret_value S3_BUCKET)" = "" ]
+  run bash -c "printf '' | '$KIT_REPO/bin/kit' secrets set SMTP_PASSWORD"
+  [ "$status" -eq 1 ]
+}
+
+@test "import reads values the way compose does" {
+  kit secrets init --recipient "$RECIPIENT"
+  cat >server.env <<'ENV'
+# from the server
+SMTP_PASSWORD=admin:$$apr1$$H6us$$Ig/   # inline comment
+FRONTEND_DOMAIN="example.com"
+NODE_ENV=production
+ENV
+  run kit secrets import server.env
+  [ "$status" -eq 0 ]
+  [ "$(secret_value SMTP_PASSWORD)" = 'admin:$apr1$H6us$Ig/' ]
+  [ "$(secret_value FRONTEND_DOMAIN)" = example.com ]
+  [[ $output == *"not imported: NODE_ENV"* ]]
+}
+
+@test "import maps names with --rename and reports unchanged values" {
+  kit secrets init --recipient "$RECIPIENT"
+  echo 'POSTGRES_PASSWORD=pw-1' >db.env
+  kit secrets import db.env --rename POSTGRES_PASSWORD=DB_PASSWORD
+  [ "$(secret_value DB_PASSWORD)" = pw-1 ]
+  run kit secrets import db.env --rename POSTGRES_PASSWORD=DB_PASSWORD
+  [[ $output == *"DB_PASSWORD unchanged"* ]]
+}
+
+@test "import skips empty values for required secrets" {
+  kit secrets init --recipient "$RECIPIENT"
+  echo 'SMTP_PASSWORD=' >server.env
+  run kit secrets import server.env
+  [ "$status" -eq 0 ]
+  [[ $output == *"SMTP_PASSWORD is empty"* ]]
+  run secret_value SMTP_PASSWORD
+  [ "$status" -ne 0 ]
+}
+
+@test "import refuses one key arriving with two different values" {
+  kit secrets init --recipient "$RECIPIENT"
+  printf 'POSTGRES_PASSWORD=a\nDB_PASSWORD=b\n' >mixed.env
+  run kit secrets import mixed.env --rename POSTGRES_PASSWORD=DB_PASSWORD
+  [ "$status" -eq 1 ]
+  [[ $output == *"appears twice"* ]]
+}
+
+@test "import warns about a bare dollar compose was expanding" {
+  kit secrets init --recipient "$RECIPIENT"
+  echo 'SMTP_PASSWORD=abc$HOME' >server.env
+  run kit secrets import server.env
+  [[ $output == *"bare \$"* ]]
+}

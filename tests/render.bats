@@ -66,3 +66,10 @@ setup() {
   [ "$status" -eq 1 ]
   [[ $output == *"must be empty"* ]]
 }
+
+@test "optional secrets render empty when unset" {
+  yq -i '.secrets.S3_BUCKET = {"optional": true}' deploy/manifest.yml
+  echo 'S3_BUCKET=${S3_BUCKET}' >>env/api.env.tmpl
+  kit render
+  grep -qx 'S3_BUCKET=' .kit/render/prod/env/api.env
+}
