@@ -48,6 +48,7 @@ match:                            # values that must be identical across files
   - [env/api.env:INTERNAL_TOKEN, env/worker.env:API_AUTH_TOKEN]
 allow_missing:                    # documented in an .example, deliberately unset in prod
   - env/api.env:PUBLIC_SITE_URL
+protected: []                     # services never pulled or recreated (live sessions, terminals)
 files: []                         # extra files shipped verbatim
 env_files: []                     # extra env files the compose file doesn't name
 
@@ -55,12 +56,13 @@ environments:
   prod:
     server: own                   # own | shared
     dir: apps/sample-app          # default apps/<project>; where the stack already runs
-    host: 203.0.113.10            # optional; VPS_HOST / VPS_USER / VPS_PORT override
+    host: 203.0.113.10            # wins over VPS_HOST / VPS_USER / VPS_PORT, which only fill gaps
     user: deploy
 ```
 
 `dir` must be where a live stack already runs: compose names the project after that
-directory, and `container_name`s collide if it changes.
+directory, and `container_name`s collide if it changes. Unknown keys are refused, so a
+manifest written for a newer kit fails loudly on an older one instead of being half-read.
 
 ## Setting a project up
 
@@ -83,6 +85,7 @@ kit check                                      # e.g. a variable added to .examp
 kit env set env/api.env STRIPE_KEY             # value from stdin or prompt
 kit env set env/api.env INTERNAL_TOKEN --generate hex32   # also sets every match partner
 kit env edit env/api.env
+kit env unset env/api.env OLD_KEY              # also removes its match partners
 kit env list                                   # keys per file vs its .example
 kit env diff                                   # repo vs server, key names only
 ```
@@ -93,25 +96,54 @@ compose would change: line breaks, edge whitespace, a leading quote, whitespace 
 ## Deploying
 
 ```bash
+kit deploy --dry-run          # what would be recreated; changes nothing
 kit deploy [--tag TAG] [--env staging]
 kit rollback
 kit status
 ```
 
-A deploy decrypts the env files into a temp dir, uploads them with the compose file to the
-app directory (mode 600), then on the server: pulls, runs migrations, and `docker compose up
--d --wait` without `down`, so unchanged services keep running. `--tag` sets `IMAGE_TAG`;
-without it the compose file decides, e.g. `latest` from per-service builds.
+Every command that connects prints its target first, and where each part came from:
+`target: deploy@203.0.113.10:22 apps/sample-app (host from manifest, ...)`.
+
+A deploy decrypts the env files into a temp dir and uploads them with the compose file to
+`.kit/incoming` in the app directory (mode 600). On the server it swaps them in (keeping the
+old ones), pulls, runs migrations, and runs `docker compose up -d --wait` without `down`, so
+unchanged services keep running. A failed pull, migration or health check puts the previous
+files back. `--tag` sets `IMAGE_TAG`; without it the compose file decides, e.g. `latest` from
+per-service builds.
 
 A release is the exact set of images that came up healthy, kept on the server as local tags
-`deploykit/<app>:<service>-current` and `-previous`. If health checks fail the kit restarts
-the current images and exits non-zero; `kit rollback` switches to the previous ones. Either
-pins images through `.kit/pinned.yml` until the next deploy. Only images roll back; env files
-and the compose file stay as last uploaded. The first deploy of a stack that is already
-running records it as the release to fall back to.
+`deploykit/<app>:<service>-current` and `-previous`. If health checks fail the kit restores
+the current release; `kit rollback` switches to the previous one. Both re-point each service's
+own image reference at the release's image, so only services whose image differs are
+recreated. A failed deploy restores images and files; `kit rollback` restores images only.
+The first deploy of a stack that is already running records it as the release to fall back
+to.
+
+`protected` services are never pulled, recreated or rolled back, only started when missing:
+use it for anything holding a live session that a restart would drop. Migrations on a live
+stack run with `--no-deps`, so they never restart dependencies. Migration services cannot use
+a fixed IP address; `kit check` names another service with the same image.
+
+`--dry-run` compares the uploaded files with images already on the server; images pushed
+since the last deploy are only seen after a real deploy pulls them.
 
 Migrations must stay compatible with the previous release: a rollback runs the old code
 against the migrated database.
+
+## Registry access
+
+A deploy can log the server in to a private registry for its duration: set
+`KIT_REGISTRY_TOKEN` and `KIT_REGISTRY_USER` (and `KIT_REGISTRY`, default `ghcr.io`). The token
+reaches the server over the SSH session's stdin and is logged out afterwards, so a CI deploy
+leaves no login behind. From a laptop, use a token that can read packages, ideally a classic
+token with only `read:packages`:
+
+```bash
+KIT_REGISTRY_USER=<you> KIT_REGISTRY_TOKEN=<token> kit deploy
+```
+
+`kit status` says whether the server can currently read the registry.
 
 ## Shared VPS and own server
 
@@ -157,7 +189,8 @@ Build workflows stay as they are. The deploy job becomes:
 ```
 
 It also takes `action: rollback` and an optional `tag`. Deploys are serialised per repository
-and environment. See [examples/sample-app](examples/sample-app) for per-service workflows
+and environment. `kit check` prints the kit version CI runs next to the local one, and fails
+if the manifest uses a key that CI's pinned version predates. See [examples/sample-app](examples/sample-app) for per-service workflows
 calling a shared `deploy.yml`.
 
 | Secret | |
@@ -165,8 +198,8 @@ calling a shared `deploy.yml`.
 | `DEPLOYKIT_SSH_KEY` | private half of deploykit's read-only deploy key |
 | `SOPS_AGE_KEY` | CI's age private key |
 | `VPS_SSH_KEY` | private key for the deploy user |
-| `VPS_KNOWN_HOSTS` | output of `ssh-keyscan -p <port> <host>`, captured once |
-| `VPS_HOST`, `VPS_USER` or `VPS_USERNAME`, `VPS_PORT` | optional if the manifest has them |
+| `VPS_KNOWN_HOSTS` | `kit ci known-hosts \| gh secret set VPS_KNOWN_HOSTS`, after checking the printed fingerprints |
+| `VPS_HOST`, `VPS_USER` or `VPS_USERNAME`, `VPS_PORT` | only used where the manifest has no `host`/`user`/`port` |
 
 The deploy job runs in the GitHub Environment named after the kit environment, so approval
 rules and client-specific secrets can live there.
