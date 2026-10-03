@@ -1014,6 +1014,7 @@ gh secret set DEPLOYKIT_SSH_KEY -R &lt;owner&gt;/&lt;project&gt; &lt; deploykit-
   <tr><td><code>kit deploy --dry-run</code></td><td>Uploads, prints what compose would recreate, removes the upload.</td><td>yes</td></tr>
   <tr><td><code>kit rollback</code></td><td>Restores the previous release’s images; swaps current and previous.</td><td>yes</td></tr>
   <tr><td><code>kit status</code></td><td>Prints app, server kind, current and previous release, protected services, registry access, containers and recent history.</td><td>yes</td></tr>
+  <tr><td><code>kit logs [SERVICE]… [-f] [-n N] [--since T]</code></td><td>The server’s <code>docker compose logs</code> on stdout, for piping into <code>grep</code>. Also <code>--until</code>, <code>-t</code>, <code>--no-log-prefix</code>.</td><td>yes</td></tr>
   <tr><td><code>kit env pull [--force]</code></td><td>Encrypts the server’s env files into <code>deploy/&lt;env&gt;/</code>.</td><td>yes</td></tr>
   <tr><td><code>kit env import DIR</code></td><td>Encrypts env files from a local copy of the app directory.</td><td>no</td></tr>
   <tr><td><code>kit env diff</code></td><td>Key-level comparison of repository and server. Exit 1 on differences.</td><td>yes</td></tr>
@@ -1074,7 +1075,7 @@ gh secret set DEPLOYKIT_SSH_KEY -R &lt;owner&gt;/&lt;project&gt; &lt; deploykit-
 <pre><code>kit status                                   <span class="c"># release state, containers, recent history</span>
 kit env diff                                 <span class="c"># what differs between repo and server</span>
 ssh deploy@host 'cat apps/sample-app/.kit/state/history'
-ssh deploy@host 'cd apps/sample-app &amp;&amp; docker compose -f docker-compose.prod.yml logs --tail=100 api'</code></pre>
+kit logs api --since 1h | grep ' 401 '       <span class="c"># one service's logs, filtered locally</span></code></pre>
 
 <!-- ============================ 15 ============================ -->
 <h2><span class="n">Chapter 15</span>Limits and safety notes</h2>

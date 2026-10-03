@@ -32,6 +32,8 @@ usage: kit [-C DIR] COMMAND [--env ENV] [options]
                                files if unhealthy. --dry-run lists what would be recreated
   rollback                     switch the server back to the previous release
   status                       show the running release on the server
+  logs [SERVICE]... [-f] [-n N] [--since T] [--until T] [-t] [--no-log-prefix]
+                               the server's docker compose logs, on stdout
 
   env pull [--force]           encrypt the server's env files into deploy/ENV/ (never on disk in plaintext)
   env import DIR               same, from a local copy of the server's app directory
@@ -88,6 +90,7 @@ main() {
     deploy) cmd_deploy "$@" ;;
     rollback) cmd_rollback "$@" ;;
     status) cmd_status "$@" ;;
+    logs) cmd_logs "$@" ;;
     init) cmd_init "$@" ;;
     env)
       local sub=${1:-}

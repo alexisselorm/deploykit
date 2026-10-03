@@ -130,3 +130,41 @@ cmd_status() {
   require_target
   ssh_target "bash $(printf '%q' "$REMOTE_DIR/.kit/remote.sh") status" </dev/null
 }
+
+# Runs compose directly rather than through .kit/remote.sh, so it also works on a server the
+# kit has never deployed to. Output goes to stdout untouched, for grep and friends.
+cmd_logs() {
+  local args=() services=() service
+  while (($#)); do
+    case $1 in
+      -f | --follow | -t | --timestamps | --no-log-prefix) args+=("$1"); shift ;;
+      -n | --tail | --since | --until)
+        [[ -n ${2:-} ]] || die "$1 needs a value"
+        args+=("$1" "$2"); shift 2 ;;
+      --tail=* | --since=* | --until=*) args+=("$1"); shift ;;
+      -*) die "unknown option for logs: $1" ;;
+      *) services+=("$1"); shift ;;
+    esac
+  done
+  require_valid_manifest
+  local compose=$PROJECT_DIR/$COMPOSE_FILE
+  [[ -f $compose ]] || die "compose file not found: $COMPOSE_FILE"
+  for service in "${services[@]+"${services[@]}"}"; do
+    SERVICE=$service yq -e '.services | has(strenv(SERVICE))' "$compose" >/dev/null 2>&1 \
+      || die "no service '$service' in $COMPOSE_FILE (services: $(yq '.services | keys | join(" ")' "$compose"))"
+  done
+  require_target
+
+  local remote_cmd arg
+  remote_cmd="cd $(printf '%q' "$REMOTE_DIR") && docker compose -f $(printf '%q' "$COMPOSE_FILE") logs"
+  for arg in "${args[@]+"${args[@]}"}" "${services[@]+"${services[@]}"}"; do
+    remote_cmd+=" $(printf '%q' "$arg")"
+  done
+  # A terminal on both ends gets colours and a Ctrl-C that stops compose on the server; piped
+  # output stays free of the carriage returns a remote terminal would add.
+  if [[ -t 0 && -t 1 ]]; then
+    KIT_SSH_OPTS="${KIT_SSH_OPTS:-} -o RequestTTY=force" ssh_target "$remote_cmd"
+  else
+    ssh_target "$remote_cmd" </dev/null
+  fi
+}

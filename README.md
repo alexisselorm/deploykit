@@ -100,7 +100,11 @@ kit deploy --dry-run          # what would be recreated; changes nothing
 kit deploy [--tag TAG] [--env staging]
 kit rollback
 kit status
+kit logs api --since 1h | grep ' 401 '    # also -f, -n/--tail, --until, -t, --no-log-prefix
 ```
+
+`kit logs` runs `docker compose logs` in the app directory, so it works before the first kit
+deploy too. Logs go to stdout and the target line to stderr, so pipes see only logs.
 
 Every command that connects prints its target first, and where each part came from:
 `target: deploy@203.0.113.10:22 apps/sample-app (host from manifest, ...)`.

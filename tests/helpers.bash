@@ -100,7 +100,7 @@ if [[ $1 == compose ]]; then
         echo "$svc" >>"$FAKE_DOCKER/pulled"
       done
       exit 0 ;;
-    logs) exit 0 ;;
+    logs) printf 'logs %s\n' "$*"; exit 0 ;;
     run) [[ -z ${FAIL_MIGRATION:-} ]]; exit ;;
     ps)
       if [[ ${1:-} == -q ]]; then
