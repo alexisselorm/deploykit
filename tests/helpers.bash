@@ -42,6 +42,7 @@ setup_fake_server() {
 
   cat >"$SHIMS/ssh" <<'EOF'
 #!/usr/bin/env bash
+printf '%s\n' "$*" >>"$REMOTE_HOME/.ssh-options"
 while [[ $1 == -* ]]; do shift 2; done
 shift
 printf '%s\n' "$*" >>"$REMOTE_HOME/.ssh-argv"

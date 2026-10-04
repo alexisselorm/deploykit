@@ -21,6 +21,17 @@ setup() {
   grep -q '^cd apps/sample-app && docker compose -f docker-compose.prod.yml logs$' "$REMOTE_HOME/.ssh-argv"
 }
 
+@test "piped logs get no remote terminal" {
+  kit logs api 2>/dev/null | cat
+  run grep -q RequestTTY "$REMOTE_HOME/.ssh-options"
+  [ "$status" -ne 0 ]
+}
+
+@test "logs in a terminal get a remote terminal, keeping the caller's ssh options" {
+  KIT_SSH_OPTS="-o ConnectTimeout=5" SHELL=/bin/bash script -qec "$KIT_REPO/bin/kit logs api" /dev/null </dev/null
+  grep -q -- '-o ConnectTimeout=5 -o RequestTTY=force deploy@' "$REMOTE_HOME/.ssh-options"
+}
+
 @test "logs works on a server the kit has never deployed to" {
   run kit logs worker
   [ "$status" -eq 0 ]
