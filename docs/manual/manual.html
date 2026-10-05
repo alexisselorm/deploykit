@@ -475,7 +475,7 @@ environments:
 <p>Keys the kit does not know are refused, not ignored, so a manifest written for a newer kit fails loudly on an older one instead of being half-read.</p>
 
 <h3>How env files are discovered</h3>
-<p>The managed set is always <code>.env</code>, plus every <code>env_file</code> entry in the compose file in any of its three forms (a string, a list of strings, a list of <code>{path: …}</code> maps), plus <code>env_files</code> from the manifest. Each is stored at <code>deploy/&lt;env&gt;/&lt;path&gt;.sops</code>. Adding an <code>env_file</code> to a service is therefore enough for <code>kit check</code> to start asking for it.</p>
+<p>The managed set is always <code>.env</code>, plus every <code>env_file</code> entry in the compose file in any of its three forms (a string, a list of strings, a list of <code>{path: …}</code> maps), plus <code>env_files</code> from the manifest. Each is stored at <code>deploy/&lt;env&gt;/&lt;path&gt;.sops</code>. Adding an <code>env_file</code> to a service is therefore enough for <code>kit check</code> to start asking for it. An env file marked <code>required: false</code> everywhere it is named is optional: the kit checks and renders it when its sops file exists, and skips it otherwise, as Docker does. <code>kit env set</code> or <code>kit env edit</code> creates it when an environment needs it.</p>
 
 <!-- ============================ 06 ============================ -->
 <h2><span class="n">Chapter 06</span>Environment files and encryption</h2>

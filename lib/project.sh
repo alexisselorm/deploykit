@@ -20,30 +20,43 @@ normalize_path() {
 }
 
 # The env files a stack reads on the server: the root .env compose interpolates from, every
-# env_file in the compose file, and any extras the manifest names.
+# env_file in the compose file, and any extras the manifest names. A compose file is optional
+# when every reference to it says required: false, as Docker then starts without it.
 discover_env_files() {
-  local compose=$PROJECT_DIR/$COMPOSE_FILE path
-  declare -A seen=()
+  local compose=$PROJECT_DIR/$COMPOSE_FILE path required
+  declare -A seen=() needed=()
   ENV_FILES=(.env)
   seen[.env]=1
-  [[ -f $compose ]] || return 0
+  declare -gA OPTIONAL_ENV_FILES=()
+  if [[ -f $compose ]]; then
+    while IFS=$'\t' read -r path required; do
+      [[ -n $path ]] || continue
+      path=$(normalize_path "$path")
+      [[ $required == false ]] || needed[$path]=1
+      [[ -v seen[$path] ]] && continue
+      seen[$path]=1
+      ENV_FILES+=("$path")
+    done < <(yq '(.services[].env_file | select(tag == "!!str") | . + "\ttrue"),
+      (.services[].env_file | select(tag == "!!seq") | .[] | select(tag == "!!str") | . + "\ttrue"),
+      (.services[].env_file | select(tag == "!!seq") | .[] | select(tag == "!!map") | .path + "\t" + (.required | tostring))' "$compose" 2>/dev/null)
+    for path in "${ENV_FILES[@]:1}"; do
+      [[ -v needed[$path] ]] || OPTIONAL_ENV_FILES[$path]=1
+    done
+  fi
   while IFS= read -r path; do
     [[ -n $path ]] || continue
     path=$(normalize_path "$path")
-    [[ -v seen[$path] ]] && continue
-    seen[$path]=1
-    ENV_FILES+=("$path")
-  done < <(yq '(.services[].env_file | select(tag == "!!str")),
-    (.services[].env_file | select(tag == "!!seq") | .[] | select(tag == "!!str")),
-    (.services[].env_file | select(tag == "!!seq") | .[] | select(tag == "!!map") | .path)' "$compose" 2>/dev/null)
-  while IFS= read -r path; do
-    [[ -n $path ]] || continue
-    path=$(normalize_path "$path")
+    unset 'OPTIONAL_ENV_FILES[$path]'
     [[ -v seen[$path] ]] && continue
     seen[$path]=1
     ENV_FILES+=("$path")
   done < <(mq '.env_files // [] | .[]')
 }
+
+is_optional_env_file() { [[ -v OPTIONAL_ENV_FILES[$1] ]]; }
+
+# An optional env file this environment does not set: every command treats it as absent on purpose.
+is_unset_optional() { is_optional_env_file "$1" && [[ ! -f $PROJECT_DIR/$(encrypted_path "$1") ]]; }
 
 encrypted_path() { printf 'deploy/%s/%s.sops' "$KIT_ENV" "$1"; }
 

@@ -33,6 +33,9 @@ deploy/<env>/env/<service>.env.sops
 The env files the kit manages are `.env` plus every `env_file` in the compose file. Each one
 is stored exactly as the server reads it (comments, quotes, `$$`), with only the values
 encrypted, so variable names stay readable in reviews and to `kit check` without the key.
+An `env_file` marked `required: false` everywhere it is named is optional: an environment
+without its sops file skips it in check and render, as Docker skips the file, and
+`kit env set` or `kit env edit` creates it when needed.
 
 ```yaml
 version: 2

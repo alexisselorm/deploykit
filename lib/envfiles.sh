@@ -89,6 +89,10 @@ check_env_files() {
   for path in "${ENV_FILES[@]}"; do
     enc=$(encrypted_path "$path")
     example=$PROJECT_DIR/$path.example
+    if is_unset_optional "$path"; then
+      info "$path is optional and not set for $KIT_ENV"
+      continue
+    fi
     if [[ ! -f $PROJECT_DIR/$enc ]]; then
       error "$enc is missing: $KIT_ENV has no $path (run: kit env pull --env $KIT_ENV, or kit env edit $path --env $KIT_ENV)"
       continue
@@ -232,6 +236,7 @@ check_match_values() {
     first="" first_member=""
     for member in $group; do
       file=${member%%:*} key=${member#*:}
+      is_unset_optional "$file" && continue
       parse_into_parsed < <(sops_decrypt "$PROJECT_DIR/$(encrypted_path "$file")")
       if [[ -z $first_member ]]; then
         first=${PARSED[$key]:-} first_member=$member
@@ -253,6 +258,7 @@ render_stage() {
     umask 077
     mkdir -p "$out/.kit"
     for path in "${ENV_FILES[@]}"; do
+      is_unset_optional "$path" && continue
       mkdir -p "$(dirname "$out/$path")"
       sops_decrypt "$PROJECT_DIR/$(encrypted_path "$path")" >"$out/$path" \
         || die "could not decrypt $(encrypted_path "$path") (is SOPS_AGE_KEY or SOPS_AGE_KEY_FILE set?)"
@@ -309,7 +315,9 @@ cmd_env_pull() {
     fi
     remote=$(printf '%q' "$REMOTE_DIR/$path")
     if ! ssh_target "test -f $remote" </dev/null; then
-      warn "$TARGET_HOST has no $REMOTE_DIR/$path"
+      if is_optional_env_file "$path"; then info "$TARGET_HOST has no $REMOTE_DIR/$path (optional)"
+      else warn "$TARGET_HOST has no $REMOTE_DIR/$path"
+      fi
       continue
     fi
     ssh_target "cat $remote" </dev/null | encrypt_stdin_to "$enc" || die "could not pull $path"
@@ -347,6 +355,7 @@ cmd_env_diff() {
     enc=$(encrypted_path "$path")
     remote=$(printf '%q' "$REMOTE_DIR/$path")
     if [[ ! -f $PROJECT_DIR/$enc ]]; then
+      if is_optional_env_file "$path" && ! ssh_target "test -f $remote" </dev/null; then continue; fi
       printf '%s: not in the repo\n' "$path"; differences=1; continue
     fi
     parse_into_parsed < <(sops_decrypt "$PROJECT_DIR/$enc")
@@ -404,6 +413,14 @@ cmd_env_set() {
   for member in "${targets[@]}"; do
     file=${member%%:*} key=${member#*:}
     enc=$(encrypted_path "$file")
+    if is_unset_optional "$file"; then
+      if [[ $file != "$path" ]]; then
+        info "$file is optional and not set for $KIT_ENV; not setting its $key"
+        continue
+      fi
+      printf '# %s for %s\n' "$file" "$KIT_ENV" | encrypt_stdin_to "$enc" || die "could not create $enc"
+      info "created $enc for optional $file"
+    fi
     [[ -f $PROJECT_DIR/$enc ]] || die "$enc does not exist (run: kit env pull or kit env edit $file)"
     jq -Rn --arg v "${value//\$/\$\$}" '$v' \
       | sops set --input-type dotenv --output-type dotenv --value-stdin "$PROJECT_DIR/$enc" "[\"$key\"]" \
@@ -430,6 +447,10 @@ cmd_env_unset() {
   for member in "${targets[@]}"; do
     file=${member%%:*} key=${member#*:}
     enc=$(encrypted_path "$file")
+    if is_unset_optional "$file"; then
+      info "$file is optional and not set for $KIT_ENV"
+      continue
+    fi
     [[ -f $PROJECT_DIR/$enc ]] || die "$enc does not exist"
     if ! encrypted_keys "$PROJECT_DIR/$enc" | grep -qx "$key"; then
       info "$KIT_ENV's $file has no $key"
@@ -468,6 +489,10 @@ cmd_env_list() {
     enc=$(encrypted_path "$path")
     example=$PROJECT_DIR/$path.example
     printf '%s\n' "$path"
+    if is_unset_optional "$path"; then
+      printf '  (optional, not set for %s)\n' "$KIT_ENV"
+      continue
+    fi
     if [[ ! -f $PROJECT_DIR/$enc ]]; then
       printf '  (no %s)\n' "$enc"
       continue

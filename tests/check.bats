@@ -48,7 +48,7 @@ setup() {
 }
 
 @test "every env_file form in compose is discovered" {
-  yq -i '.services.web.env_file = [{"path": "./env/web.env", "required": false}]' docker-compose.prod.yml
+  yq -i '.services.web.env_file = [{"path": "./env/web.env", "required": true}]' docker-compose.prod.yml
   run kit check
   [ "$status" -eq 1 ]
   [[ $output == *"deploy/prod/env/web.env.sops is missing"* ]]
