@@ -154,6 +154,23 @@ setup() {
   [[ $output == *"target: deploy@ci.invalid:22"*"host from VPS_HOST"* ]]
 }
 
+@test "a host or user ssh would read as an option is refused before connecting" {
+  yq -i '.environments.prod.user = "-oProxyCommand=touch pwned"' deploy/manifest.yml
+  run kit status
+  [ "$status" -eq 1 ]
+  [[ $output == *"invalid SSH user"* ]]
+  yq -i '.environments.prod.user = "deploy" | .environments.prod.host = "-oProxyCommand=x"' deploy/manifest.yml
+  run kit status
+  [ "$status" -eq 1 ]
+  [[ $output == *"invalid SSH host"* ]]
+  [ ! -e "$REMOTE_HOME/.ssh-argv" ]
+}
+
+@test "ssh ends option parsing before the destination" {
+  kit deploy --tag sha-aaa
+  grep -q -- '-o BatchMode=yes -- deploy@203.0.113.10' "$REMOTE_HOME/.ssh-options"
+}
+
 @test "status says when the server cannot pull from the registry" {
   kit deploy --tag sha-aaa
   NO_REGISTRY_LOGIN=1 run kit status

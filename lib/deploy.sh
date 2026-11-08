@@ -22,6 +22,9 @@ cmd_render() {
 require_target() {
   [[ -n $TARGET_HOST ]] || die "no server for $KIT_ENV: set environments.$KIT_ENV.host in $MANIFEST_REL (or VPS_HOST)"
   [[ -n $TARGET_USER ]] || die "no SSH user for $KIT_ENV: set environments.$KIT_ENV.user in $MANIFEST_REL (or VPS_USER)"
+  # ssh and ssh-keyscan would read a leading '-' as an option, e.g. -oProxyCommand=...
+  [[ $TARGET_HOST =~ ^[A-Za-z0-9][A-Za-z0-9._:-]*$ ]] || die "invalid SSH host: '$TARGET_HOST'"
+  [[ $TARGET_USER =~ ^[A-Za-z0-9._][A-Za-z0-9._-]*$ ]] || die "invalid SSH user: '$TARGET_USER'"
   [[ $TARGET_PORT =~ ^[0-9]+$ ]] || die "invalid SSH port: $TARGET_PORT"
   need ssh
   # CI masks secret values in logs, so name where each part came from as well.
@@ -30,7 +33,7 @@ require_target() {
 
 ssh_target() {
   # shellcheck disable=SC2086 # KIT_SSH_OPTS is a list of options by design
-  ssh -p "$TARGET_PORT" -o BatchMode=yes ${KIT_SSH_OPTS:-} "$TARGET_USER@$TARGET_HOST" "$@"
+  ssh -p "$TARGET_PORT" -o BatchMode=yes ${KIT_SSH_OPTS:-} -- "$TARGET_USER@$TARGET_HOST" "$@"
 }
 
 # The registry token travels over the SSH session's stdin so it never appears in argv on either side.

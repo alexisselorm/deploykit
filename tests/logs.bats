@@ -29,7 +29,7 @@ setup() {
 
 @test "logs in a terminal get a remote terminal, keeping the caller's ssh options" {
   KIT_SSH_OPTS="-o ConnectTimeout=5" SHELL=/bin/bash script -qec "$KIT_REPO/bin/kit logs api" /dev/null </dev/null
-  grep -q -- '-o ConnectTimeout=5 -o RequestTTY=force deploy@' "$REMOTE_HOME/.ssh-options"
+  grep -q -- '-o ConnectTimeout=5 -o RequestTTY=force -- deploy@' "$REMOTE_HOME/.ssh-options"
 }
 
 @test "logs works on a server the kit has never deployed to" {
