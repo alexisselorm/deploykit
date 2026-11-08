@@ -422,7 +422,8 @@ cmd_env_set() {
       info "created $enc for optional $file"
     fi
     [[ -f $PROJECT_DIR/$enc ]] || die "$enc does not exist (run: kit env pull or kit env edit $file)"
-    jq -Rn --arg v "${value//\$/\$\$}" '$v' \
+    # The value goes in on stdin: as a jq argument it would be readable in /proc by other users.
+    printf '%s' "${value//\$/\$\$}" | jq -Rs . \
       | sops set --input-type dotenv --output-type dotenv --value-stdin "$PROJECT_DIR/$enc" "[\"$key\"]" \
       || die "could not set $key in $enc"
     ok "set $key in $KIT_ENV's $file"

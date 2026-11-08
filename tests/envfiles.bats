@@ -32,6 +32,18 @@ setup() {
   [ "$(value_of env/api.env NEW_KEY)" = value-1 ]
 }
 
+@test "set keeps the value out of every jq argument list" {
+  mkdir -p "$BATS_TEST_TMPDIR/argv-bin"
+  real_jq=$(command -v jq)
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >>%q\nexec %q "$@"\n' \
+    "$BATS_TEST_TMPDIR/jq-argv" "$real_jq" >"$BATS_TEST_TMPDIR/argv-bin/jq"
+  chmod +x "$BATS_TEST_TMPDIR/argv-bin/jq"
+  printf 'secret-marker-1' | PATH=$BATS_TEST_TMPDIR/argv-bin:$PATH kit env set env/api.env INTERNAL_TOKEN
+  [ "$(value_of env/api.env INTERNAL_TOKEN)" = secret-marker-1 ]
+  [ -s "$BATS_TEST_TMPDIR/jq-argv" ]
+  ! grep -q secret-marker-1 "$BATS_TEST_TMPDIR/jq-argv"
+}
+
 @test "set refuses values compose would alter" {
   run bash -c "printf 'a #b' | '$KIT_REPO/bin/kit' env set env/api.env SMTP_PASSWORD"
   [ "$status" -eq 1 ]
