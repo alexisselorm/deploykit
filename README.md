@@ -66,6 +66,9 @@ environments:
 `dir` must be where a live stack already runs: compose names the project after that
 directory, and `container_name`s collide if it changes. Unknown keys are refused, so a
 manifest written for a newer kit fails loudly on an older one instead of being half-read.
+Paths the kit reads or writes in the project (`files`, env files, their `.example` and
+`.sops` copies, the compose file, `.kit/render`) may not be or pass through a symlink, so a
+committed link cannot point the kit at files outside the project.
 
 ## Setting a project up
 

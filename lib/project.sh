@@ -11,6 +11,18 @@ is_safe_relpath() {
   [[ /$path/ != */../* && /$path/ != */./* ]]
 }
 
+# A repo can commit symlinks, so a path that is safe as text can still lead outside the
+# project; following one would read or overwrite the operator's own files.
+has_symlink() {
+  local rest=$1 cur=$PROJECT_DIR
+  while [[ -n $rest ]]; do
+    cur+=/${rest%%/*}
+    [[ -L $cur ]] && return 0
+    [[ $rest == */* ]] && rest=${rest#*/} || rest=""
+  done
+  return 1
+}
+
 mq() { yq "$1" "$MANIFEST"; }
 
 normalize_path() {
@@ -134,6 +146,7 @@ load_manifest() {
   mapfile -t EXTRA_FILES < <(mq '.files // [] | .[]')
   for path in "${EXTRA_FILES[@]}"; do
     is_safe_relpath "$path" || { error "file path not allowed: '$path'"; continue; }
+    if has_symlink "$path"; then error "file path goes through a symlink: $path"; continue; fi
     [[ -f $PROJECT_DIR/$path ]] || error "file not found: $path"
   done
 
@@ -163,8 +176,13 @@ load_manifest() {
   mapfile -t ALLOW_MISSING < <(mq '.allow_missing // [] | .[]')
 
   discover_env_files
+  if has_symlink "$COMPOSE_FILE"; then error "$COMPOSE_FILE is a symlink"; fi
+  local p
   for path in "${ENV_FILES[@]}"; do
-    is_safe_relpath "$path" || error "env file path not allowed: '$path'"
+    is_safe_relpath "$path" || { error "env file path not allowed: '$path'"; continue; }
+    for p in "$path.example" "$(encrypted_path "$path")"; do
+      if has_symlink "$p"; then error "env file path goes through a symlink: $p"; fi
+    done
   done
 }
 

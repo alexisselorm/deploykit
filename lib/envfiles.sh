@@ -9,9 +9,10 @@ sops_decrypt() { sops decrypt --input-type dotenv --output-type dotenv "$1"; }
 encrypt_stdin_to() {
   local rel=$1 tmp
   mkdir -p "$(dirname "$PROJECT_DIR/$rel")"
-  tmp=$PROJECT_DIR/$rel.tmp
+  # mktemp creates a new file, so a committed symlink at a fixed .tmp name cannot redirect the write.
+  tmp=$(mktemp "$PROJECT_DIR/$rel.XXXXXX")
   if (cd "$PROJECT_DIR" && sops encrypt --filename-override "$rel" --input-type dotenv \
-    --output-type dotenv /dev/stdin >"$rel.tmp"); then
+    --output-type dotenv /dev/stdin >"$tmp"); then
     mv "$tmp" "$PROJECT_DIR/$rel"
   else
     rm -f "$tmp"

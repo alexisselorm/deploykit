@@ -11,6 +11,7 @@ cmd_render() {
   run_check || die "fix the problems above before rendering"
   if [[ -z $out ]]; then
     out=$PROJECT_DIR/.kit/render/$KIT_ENV
+    ! has_symlink ".kit/render/$KIT_ENV" || die ".kit/render/$KIT_ENV goes through a symlink; remove it and render again"
     rm -rf -- "$out"
   elif [[ -e $out && -n $(ls -A -- "$out") ]]; then
     die "--out directory must be empty or absent: $out"
