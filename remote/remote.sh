@@ -394,6 +394,9 @@ fi
 case $action in
   deploy | rollback | plan)
     lock
+    if [[ $action == deploy && -n ${KIT_UPLOAD_ID:-} && $(cat .kit/upload-id 2>/dev/null) != "$KIT_UPLOAD_ID" ]]; then
+      die "another upload replaced this deploy's files before it started; nothing was changed, deploy again"
+    fi
     preflight
     if [[ -n ${login_registry:-} ]]; then registry_login "$login_registry" "$login_user"; fi
     case $action in

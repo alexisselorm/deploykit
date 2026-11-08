@@ -212,3 +212,32 @@ setup() {
   run kit status
   [[ $output == *"registry:  can read ghcr.io/example/sample-app/"* ]]
 }
+
+@test "an upload is refused while a deploy holds the lock" {
+  kit deploy --tag sha-aaa
+  cp "$REMOTE_HOME/apps/sample-app/.kit/migrations" "$BATS_TEST_TMPDIR/migrations-before"
+  yq -i '.migrate[0].command = "echo replaced"' deploy/manifest.yml
+  exec 8>"$REMOTE_HOME/apps/sample-app/.kit/lock"
+  flock -n 8
+  run kit deploy --tag sha-bbb
+  exec 8>&-
+  [ "$status" -eq 1 ]
+  [[ $output == *"another deploy or rollback is running"* ]]
+  cmp "$REMOTE_HOME/apps/sample-app/.kit/migrations" "$BATS_TEST_TMPDIR/migrations-before"
+  [ "$(remote_state current)" = sha-aaa ]
+}
+
+@test "a deploy refuses a bundle that another upload replaced before it started" {
+  kit deploy --tag sha-aaa
+  # Another upload lands between this deploy's upload and its remote run.
+  mv "$SHIMS/ssh" "$SHIMS/ssh-real"
+  printf '#!/usr/bin/env bash\n[[ $* == *"remote.sh deploy"* ]] && echo other >"$REMOTE_HOME/apps/sample-app/.kit/upload-id"\nexec "%s" "$@"\n' \
+    "$SHIMS/ssh-real" >"$SHIMS/ssh"
+  chmod +x "$SHIMS/ssh"
+  run kit deploy --tag sha-bbb
+  [ "$status" -eq 1 ]
+  [[ $output == *"another upload replaced this deploy's files"* ]]
+  [ "$(remote_state current)" = sha-aaa ]
+  run grep -c 'IMAGE_TAG=sha-bbb' "$DOCKER_LOG"
+  [ "$output" = 0 ]
+}

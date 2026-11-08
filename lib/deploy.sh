@@ -58,9 +58,13 @@ upload_bundle() {
   dir=$(printf '%q' "$REMOTE_DIR")
   kit=$dir/.kit
   info "uploading to $TARGET_USER@$TARGET_HOST:$REMOTE_DIR"
-  tar -C "$stage" -czf - . | ssh_target "umask 077 && mkdir -p $kit && rm -rf $kit/incoming && mkdir $kit/incoming \
+  # Under the deploy lock, so an upload cannot swap the files a running deploy is reading.
+  tar -C "$stage" -czf - . | ssh_target "umask 077 && mkdir -p $kit && exec 9>$kit/lock \
+    && { flock -n 9 || { echo 'error: another deploy or rollback is running' >&2; exit 1; }; } \
+    && rm -rf $kit/incoming && mkdir $kit/incoming \
     && tar -xzf - -C $kit/incoming \
-    && mv -f $kit/incoming/.kit/remote.sh $kit/incoming/.kit/plan.env $kit/incoming/.kit/migrations $kit/ \
+    && mv -f $kit/incoming/.kit/remote.sh $kit/incoming/.kit/plan.env $kit/incoming/.kit/migrations \
+      $kit/incoming/.kit/upload-id $kit/ \
     && rm -rf $kit/incoming/.kit" || die "upload failed"
 }
 
@@ -115,10 +119,14 @@ cmd_deploy() {
       remote_run plan ${tag:+"$tag"}
     return
   fi
+  # The deploy checks this id under its lock, so it refuses a bundle another upload replaced.
+  local upload_id
+  upload_id=$(random_secret hex32)
+  printf '%s\n' "$upload_id" >"$stage/.kit/upload-id"
   upload_bundle "$stage"
   registry_hint
   info "deploying ${tag:-the images named in $COMPOSE_FILE}"
-  remote_run deploy ${tag:+"$tag"}
+  KIT_REMOTE_PREFIX="KIT_UPLOAD_ID=$upload_id " remote_run deploy ${tag:+"$tag"}
 }
 
 cmd_rollback() {
