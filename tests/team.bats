@@ -11,6 +11,8 @@ setup() {
 
 as_bob() { SOPS_AGE_KEY_FILE=$BATS_TEST_TMPDIR/bob.key "$@"; }
 prod_keys() { yq '.creation_rules[0].age' .sops.yaml; }
+# The encrypted value lines only, without sops' own metadata, which updatekeys also rewrites.
+values_of() { grep -v '^sops_' "deploy/prod/env/$1.sops"; }
 
 @test "add lets the new key decrypt every file of the environment" {
   kit team add bob "$BOB"
@@ -77,14 +79,14 @@ prod_keys() { yq '.creation_rules[0].age' .sops.yaml; }
 
 @test "remove takes the key off, rotates the data key and lists what to rotate" {
   kit team add bob "$BOB"
-  before=$(grep '^POSTGRES_PASSWORD=' deploy/prod/env/db.env.sops)
+  before=$(values_of db.env)
   run kit team remove bob
   [ "$status" -eq 0 ]
   [[ $output == *"git history"* ]]
   [[ $output == *"env/db.env"*"POSTGRES_PASSWORD"* ]]
   [ "$(prod_keys)" = "$RECIPIENT" ]
   # Same plaintext under a new data key gives a new ciphertext; updatekeys alone keeps it.
-  [ "$(grep '^POSTGRES_PASSWORD=' deploy/prod/env/db.env.sops)" != "$before" ]
+  [ "$(values_of db.env)" != "$before" ]
   for f in .env env/api.env env/worker.env env/db.env; do
     run as_bob sops decrypt --input-type dotenv --output-type dotenv "deploy/prod/$f.sops"
     [ "$status" -ne 0 ]
