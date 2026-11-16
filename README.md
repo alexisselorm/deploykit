@@ -130,6 +130,12 @@ recreated. A failed deploy restores images and files; `kit rollback` restores im
 The first deploy of a stack that is already running records it as the release to fall back
 to.
 
+Each deploy, failure and rollback appends a line to `.kit/state/history` on the server, ending
+`by <name> (ci)` or `by <name> (ssh)`. From CI the name is the GitHub user who started the run
+(`GITHUB_TRIGGERING_ACTOR`); from a laptop it is the local part of `git config user.email`,
+else the login name, so it is only as trustworthy as that machine. `kit status` shows the last
+five lines.
+
 `protected` services are never pulled, recreated or rolled back, only started when missing:
 use it for anything holding a live session that a restart would drop. Migrations on a live
 stack run with `--no-deps`, so they never restart dependencies. Migration services cannot use

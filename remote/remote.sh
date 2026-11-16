@@ -26,7 +26,14 @@ MIGRATION_FAILED=""
 
 log() { printf '[%s] %s\n' "$KIT_APP" "$*" >&2; }
 die() { log "error: $*"; exit 1; }
-record() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >>"$STATE/history"; }
+record() {
+  local by=""
+  # Checked again here: the client is not trusted to have validated it.
+  if [[ ${KIT_ACTOR:-} =~ ^[A-Za-z0-9._-]{1,64}$ && ${KIT_ACTOR_VIA:-} =~ ^(ci|ssh)$ ]]; then
+    by=" by $KIT_ACTOR ($KIT_ACTOR_VIA)"
+  fi
+  printf '%s %s%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" "$by" >>"$STATE/history"
+}
 label_of() { cat "$STATE/$1" 2>/dev/null || true; }
 
 # No -p: compose names the project after this directory, exactly as a manual

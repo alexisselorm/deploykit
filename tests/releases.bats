@@ -160,3 +160,31 @@ setup() {
   FAIL_MIGRATION=1 run kit deploy --tag sha-bbb
   [ ! -e "$REMOTE_HOME/apps/sample-app/traefik/extra.yml" ]
 }
+
+last_history() { tail -n 1 "$REMOTE_HOME/$APP_DIR_REL/.kit/state/history"; }
+
+@test "history names who deployed from a laptop" {
+  git config user.email alice@example.com
+  GITHUB_ACTIONS= kit deploy --tag sha-aaa
+  [[ $(last_history) == *"deployed sha-aaa by alice (ssh)" ]]
+}
+
+@test "history names who started the CI run, and who rolled back" {
+  GITHUB_ACTIONS=true GITHUB_ACTOR=alice kit deploy --tag sha-aaa
+  GITHUB_ACTIONS=true GITHUB_ACTOR=alice kit deploy --tag sha-bbb
+  GITHUB_ACTIONS=true GITHUB_ACTOR=alice GITHUB_TRIGGERING_ACTOR=bob kit rollback
+  [[ $(last_history) == *"rolled back to sha-aaa by bob (ci)" ]]
+}
+
+@test "an actor name that is not plain text is recorded as unknown" {
+  GITHUB_ACTIONS=true GITHUB_ACTOR='x;touch pwned' kit deploy --tag sha-aaa
+  [[ $(last_history) == *"by unknown (ci)" ]]
+  [ ! -e "$REMOTE_HOME/pwned" ]
+}
+
+@test "the server ignores an actor it was sent unvalidated, and old clients send none" {
+  kit deploy --tag sha-aaa
+  kit deploy --tag sha-bbb
+  (cd "$REMOTE_HOME/$APP_DIR_REL" && HOME=$REMOTE_HOME KIT_ACTOR='a b' KIT_ACTOR_VIA=ssh bash .kit/remote.sh rollback) 2>/dev/null
+  [[ $(last_history) == *"rolled back to sha-aaa" ]]
+}
