@@ -35,7 +35,8 @@ jobs:
           - tests/check.bats
           - tests/deploy.bats
           - tests/releases.bats
-          - tests/envfiles.bats tests/init.bats tests/render.bats tests/server.bats tests/ci.bats tests/logs.bats tests/optional.bats
+          - tests/team.bats
+          - tests/envfiles.bats tests/init.bats tests/render.bats tests/server.bats tests/ci.bats tests/logs.bats tests/optional.bats tests/symlinks.bats
     name: test (${{ matrix.files }})
     steps:
       - uses: actions/checkout@v4
