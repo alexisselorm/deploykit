@@ -51,7 +51,7 @@ def main() -> None:
         writer.add_page(PdfReader(workdir / "cover.pdf").pages[0])
         for page in PdfReader(workdir / "body.pdf").pages:
             writer.add_page(page)
-        writer.add_metadata({"/Title": "deploykit Operator's Manual", "/Subject": "deploykit 2.0"})
+        writer.add_metadata({"/Title": "deploykit Operator's Manual", "/Subject": "deploykit " + (HERE.parent.parent / "VERSION").read_text().strip()})
         out = HERE / "deploykit-manual.pdf"
         with out.open("wb") as fh:
             writer.write(fh)
