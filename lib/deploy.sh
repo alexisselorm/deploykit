@@ -52,6 +52,22 @@ remote_run() {
   fi
 }
 
+# Who ran it, for the server's history. Outside CI this is only what the local machine claims.
+actor_prefix() {
+  local actor via
+  if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+    actor=${GITHUB_TRIGGERING_ACTOR:-${GITHUB_ACTOR:-}} via=ci
+  else
+    actor=$(git -C "$PROJECT_DIR" config user.email 2>/dev/null || true)
+    actor=${actor%%@*}
+    [[ -n $actor ]] || actor=$(whoami 2>/dev/null || true)
+    via=ssh
+  fi
+  # The value lands unquoted on the remote command line, so only plain characters pass.
+  [[ $actor =~ ^[A-Za-z0-9._-]{1,64}$ ]] || actor=unknown
+  printf 'KIT_ACTOR=%s KIT_ACTOR_VIA=%s ' "$actor" "$via"
+}
+
 # Files land in .kit/incoming; the server swaps them in only as part of a deploy.
 upload_bundle() {
   local stage=$1 dir kit
@@ -126,14 +142,14 @@ cmd_deploy() {
   upload_bundle "$stage"
   registry_hint
   info "deploying ${tag:-the images named in $COMPOSE_FILE}"
-  KIT_REMOTE_PREFIX="KIT_UPLOAD_ID=$upload_id " remote_run deploy ${tag:+"$tag"}
+  KIT_REMOTE_PREFIX="$(actor_prefix)KIT_UPLOAD_ID=$upload_id " remote_run deploy ${tag:+"$tag"}
 }
 
 cmd_rollback() {
   (($# == 0)) || die "rollback takes no arguments besides --env"
   require_valid_manifest
   require_target
-  remote_run rollback
+  KIT_REMOTE_PREFIX=$(actor_prefix) remote_run rollback
 }
 
 cmd_status() {

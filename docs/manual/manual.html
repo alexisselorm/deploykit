@@ -748,7 +748,7 @@ kit deploy --env staging</code></pre>
 <ul>
   <li>For every service, the image it ran in the last healthy release is tagged <code>deploykit/&lt;app&gt;:&lt;service&gt;-current</code>, and the one before as <code>-previous</code>. Tagged images survive <code>docker image prune</code>.</li>
   <li><code>.kit/state/current</code> and <code>.kit/state/previous</code> hold a label: the <code>--tag</code> used, or “images of &lt;time&gt;”.</li>
-  <li><code>.kit/state/history</code> appends one line per deploy, failure and rollback.</li>
+  <li><code>.kit/state/history</code> appends one line per deploy, failure and rollback, ending <code>by &lt;name&gt; (ci)</code> or <code>by &lt;name&gt; (ssh)</code>. From CI the name is the GitHub user who started the run; from a laptop it is the local part of <code>git config user.email</code>, else the login name, so it is only as trustworthy as that machine.</li>
   <li>Redeploying identical images does not overwrite <code>previous</code>.</li>
 </ul>
 
