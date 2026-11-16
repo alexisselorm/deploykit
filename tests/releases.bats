@@ -177,7 +177,8 @@ last_history() { tail -n 1 "$REMOTE_HOME/$APP_DIR_REL/.kit/state/history"; }
 }
 
 @test "an actor name that is not plain text is recorded as unknown" {
-  GITHUB_ACTIONS=true GITHUB_ACTOR='x;touch pwned' kit deploy --tag sha-aaa
+  # The runner sets GITHUB_TRIGGERING_ACTOR itself; clear it to reach the GITHUB_ACTOR fallback.
+  GITHUB_ACTIONS=true GITHUB_TRIGGERING_ACTOR= GITHUB_ACTOR='x;touch pwned' kit deploy --tag sha-aaa
   [[ $(last_history) == *"by unknown (ci)" ]]
   [ ! -e "$REMOTE_HOME/pwned" ]
 }
