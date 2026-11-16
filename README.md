@@ -99,6 +99,23 @@ kit env diff                                   # repo vs server, key names only
 `env set` writes values the way compose reads them (`$` becomes `$$`) and refuses values
 compose would change: line breaks, edge whitespace, a leading quote, whitespace before `#`.
 
+## Team
+
+```bash
+kit team add alice age1...                     # alice can decrypt prod; the key is named in deploy/team.yml
+kit team add alice --env staging               # reuses the remembered key
+kit team list                                  # recipients of every environment, by name
+kit team remove alice                          # revoke: take the key off, rotate data keys, list values
+```
+
+`.sops.yaml` decides who can decrypt each environment; `deploy/team.yml` only names its keys.
+Adding needs your own key to be a recipient already. `remove` re-encrypts every file without
+the key and then rotates each file's data key, since the removed person may have kept it; it
+refuses to remove the last recipient, and removing `ci` needs `--yes`. The removed key can
+still decrypt old commits, so `remove` lists every variable to rotate: at the service that
+issued it, or with `kit env set FILE KEY --generate hex32`. Commit it on its own, because
+rotating rewrites every value line.
+
 ## Deploying
 
 ```bash
