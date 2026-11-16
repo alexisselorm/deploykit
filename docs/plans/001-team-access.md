@@ -86,8 +86,9 @@ First, because it removes today's manual step and WS3 builds on it.
   dotenv` runs on each existing `deploy/<env>/**/*.sops`. Adding needs a key that can already
   decrypt (sops requires it), and the error says so.
 - `kit team add NAME` with no key reuses the key already in `team.yml`, for granting a second env.
-- `kit team list [--env ENV]`: for each env rule, prints each recipient as `name  age1…`, or
-  `(unnamed)  age1…` for keys `init` added before names existed.
+- `kit team list`: for each env rule, prints each recipient as `name  age1…`, or
+  `(unnamed)  age1…` for keys `init` added before names existed. Not as planned: no `--env`,
+  because `--env` defaults to prod and cannot be told apart from "not given"; it lists every env.
 - `.sops.yaml` keeps the comma-string form `init` writes, so nothing needs migrating.
 
 **Tests** (`tests/team.bats`)
@@ -97,8 +98,10 @@ First, because it removes today's manual step and WS3 builds on it.
 - the same name with a different key is refused.
 - list shows names, with `(unnamed)` for keys added by init.
 
-**Off-nominal**: if `updatekeys` fails halfway, some files have the new key and some don't. Write
-`.sops.yaml` last, so a re-run converges. Fail loudly and name the files left.
+**Off-nominal**: if `updatekeys` fails halfway, some files have the new key and some don't. Not as
+planned: `.sops.yaml` is written *first*, because `updatekeys` reads the recipients from it. A
+re-run of the same `add` converges, since adding a key that is already listed only re-syncs the
+files. It fails loudly and names the files left.
 
 ### WS2 — Who ran it, in the history
 
@@ -133,8 +136,8 @@ Last, because it relies on WS1's lookups, and its diff is the loudest.
 **Changes** (`lib/team.sh`)
 - `kit team remove NAME [--env ENV]` resolves the key from `deploy/team.yml`. A raw `age1…` also
   works for unnamed keys.
-- It refuses when the key is the env's only recipient (principle 2), and asks for confirmation
-  when NAME is `ci` (CI deploys would break).
+- It refuses when the key is the env's only recipient (principle 2), and, not as planned, needs
+  `--yes` rather than a prompt when NAME is `ci` (CI deploys would break), so it also works without a terminal.
 - In order: drop the key from the rule, `sops updatekeys -y` on each env file, then `sops rotate
   -i` on each. Then it prints, per file, the key names from `encrypted_keys`
   (`lib/envfiles.sh:24-26`). It ends with: "bob can still read these values in git history: rotate
@@ -162,9 +165,8 @@ WS1 and WS2 can ship in either order. WS3 needs WS1.
 | Item | Owner |
 |---|---|
 | The actor is self-reported for laptop deploys over a shared SSH user. Only CI's `triggering_actor` is trustworthy. A stronger option is the server logging the SSH key fingerprint (needs `ExposeAuthInfo` in sshd), but that touches the server's sshd config. Leave it out unless asked. | project owner |
-| `sops rotate` kept the same IV in a local test while the ciphertext changed. Check with the sops docs that this is expected before relying on "ciphertext changed" as the test for WS3. | implementer |
-| Docs: README "Setting a project up" (`README.md:74-79`) and the manual's secrets chapter need a "Team" section. | implementer |
-| The `dockerize` skill writes workflows without `GITHUB_TRIGGERING_ACTOR`. Without it the line falls back to `GITHUB_ACTOR`, which is fine. | — |
+| Resolved: `sops rotate` kept the IV but the ciphertext changed. With AES-GCM the same plaintext, IV and key always give the same ciphertext, so a changed ciphertext proves a new data key. Reusing an IV under a different key is not a GCM weakness. | — |
+| Done: README has a "Team" section, and the manual's "Who can decrypt" and command reference cover `kit team`. | — |
 
 ## 9. Out of scope
 

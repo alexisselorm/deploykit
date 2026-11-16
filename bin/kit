@@ -18,6 +18,8 @@ source "$KIT_ROOT/lib/init.sh"
 source "$KIT_ROOT/lib/server.sh"
 # shellcheck source=SCRIPTDIR/../lib/ci.sh
 source "$KIT_ROOT/lib/ci.sh"
+# shellcheck source=SCRIPTDIR/../lib/team.sh
+source "$KIT_ROOT/lib/team.sh"
 
 usage() {
   cat <<'EOF'
@@ -43,6 +45,12 @@ usage: kit [-C DIR] COMMAND [--env ENV] [options]
                                value from stdin; also sets keys listed with it under match
   env unset FILE KEY           remove a variable (and the keys listed with it under match)
   env edit FILE                open a decrypted env file in $EDITOR
+
+  team list                    who can decrypt each environment, by name
+  team add NAME [AGE_KEY]      let NAME decrypt ENV (the key is remembered in deploy/team.yml)
+  team remove NAME|AGE_KEY [--yes]
+                               revoke: take the key off ENV, rotate its data keys, and list the
+                               values to rotate, which git history still holds
 
   server traefik --email ADDR  install the server-wide Traefik on an own server
   ci known-hosts               host key lines for the VPS_KNOWN_HOSTS secret
@@ -92,6 +100,7 @@ main() {
     status) cmd_status "$@" ;;
     logs) cmd_logs "$@" ;;
     init) cmd_init "$@" ;;
+    team) cmd_team "$@" ;;
     env)
       local sub=${1:-}
       (($#)) && shift

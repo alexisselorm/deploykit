@@ -59,7 +59,7 @@ cmd_init() {
     joined=$(IFS=,; echo "${recipients[*]}")
     [[ -f $sops_config ]] || printf 'creation_rules: []\n' >"$sops_config"
     if [[ $(REGEX=$path_regex yq '[.creation_rules[] | select(.path_regex == strenv(REGEX))] | length' "$sops_config") != 0 ]]; then
-      info ".sops.yaml already has a rule for $KIT_ENV (change recipients there, then: sops updatekeys --input-type dotenv <file>)"
+      info ".sops.yaml already has a rule for $KIT_ENV (change who can decrypt it with: kit team add|remove --env $KIT_ENV)"
     else
       REGEX=$path_regex AGE=$joined yq -i '.creation_rules += [{"path_regex": strenv(REGEX), "age": strenv(AGE)}]' "$sops_config"
       ok "added $KIT_ENV recipients to .sops.yaml"
