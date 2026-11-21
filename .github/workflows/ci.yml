@@ -12,7 +12,7 @@ jobs:
   lint:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/tools
       - name: Shellcheck
         run: shellcheck -x bin/kit remote/remote.sh scripts/install-deps.sh tests/helpers.bash
@@ -39,7 +39,7 @@ jobs:
           - tests/envfiles.bats tests/init.bats tests/render.bats tests/server.bats tests/ci.bats tests/logs.bats tests/optional.bats tests/symlinks.bats
     name: test (${{ matrix.files }})
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/tools
       - name: Tests
         env:
