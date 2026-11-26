@@ -276,9 +276,11 @@ deploy() {
     promote_running_to_current "$label"
     record "deployed $label"
     rm -rf "$BACKUP"
-    docker image prune -f >/dev/null || true
     compose ps
     log "deployed $label"
+    # In the background, off the deploy's clock. Releases are tagged, so nothing a rollback
+    # needs is dangling. fd 9 is closed so the prune doesn't hold the deploy lock.
+    nohup docker image prune -f </dev/null >/dev/null 2>&1 9>&- &
     return
   fi
 

@@ -142,6 +142,7 @@ per-service builds.
 Migrations are skipped when every migration's image id and command match the last run that
 succeeded, recorded in `.kit/state/migrated`; a failed run is never recorded, so it runs again.
 Delete that file to force a run, e.g. after restoring the database from an older backup.
+Unused images are pruned in the background once the deploy reports done.
 
 A release is the exact set of images that came up healthy, kept on the server as local tags
 `deploykit/<app>:<service>-current` and `-previous`. If health checks fail the kit restores
