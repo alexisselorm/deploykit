@@ -109,6 +109,43 @@ setup() {
   grep -q ' run --rm -T --no-deps api ' "$DOCKER_LOG"
 }
 
+@test "a redeploy with the same migration image skips migrations" {
+  kit deploy --tag sha-aaa
+  : >"$DOCKER_LOG"
+  run kit deploy --tag sha-aaa
+  [ "$status" -eq 0 ]
+  [[ $output == *"migrations skipped"* ]]
+  run grep -q ' run --rm' "$DOCKER_LOG"
+  [ "$status" -ne 0 ]
+}
+
+@test "only a change to the migration's own image runs migrations again" {
+  FAKE_BUILD_worker=w1 kit deploy --tag sha-aaa
+  : >"$DOCKER_LOG"
+  FAKE_BUILD_worker=w2 kit deploy --tag sha-aaa
+  run grep -q ' run --rm' "$DOCKER_LOG"
+  [ "$status" -ne 0 ]
+  kit deploy --tag sha-bbb
+  grep -q ' run --rm -T --no-deps api ' "$DOCKER_LOG"
+}
+
+@test "a failed migration runs again on the next deploy of the same image" {
+  kit deploy --tag sha-aaa
+  FAIL_MIGRATION=1 run kit deploy --tag sha-bbb
+  [ "$status" -ne 0 ]
+  : >"$DOCKER_LOG"
+  kit deploy --tag sha-bbb
+  grep -q ' run --rm -T --no-deps api ' "$DOCKER_LOG"
+}
+
+@test "changed migration commands run even with the same image" {
+  kit deploy --tag sha-aaa
+  yq -i '.migrate[0].command = "node dist/migrate.js --again"' deploy/manifest.yml
+  : >"$DOCKER_LOG"
+  kit deploy --tag sha-aaa
+  grep -q ' run --rm -T --no-deps api sh -c node dist/migrate.js --again' "$DOCKER_LOG"
+}
+
 @test "--dry-run reports what would change and changes nothing" {
   FAKE_BUILD=b1 kit deploy
   printf 'changed' | kit env set env/api.env SMTP_PASSWORD

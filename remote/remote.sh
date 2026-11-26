@@ -208,7 +208,16 @@ lock() {
 # On a live stack the dependencies are already up, and letting `run` start them would
 # recreate any whose config changed in this deploy.
 run_migrations() {
-  local service command no_deps=()
+  local service command no_deps=() done_with
+  # Skipped when the same commands already succeeded with the same images. Recorded only on
+  # success, so a failed migration runs again on the next deploy even though its image was
+  # pulled. An image whose id can't be read always migrates.
+  done_with=$(migrations_fingerprint) || done_with=""
+  if [[ -n $done_with && $done_with == "$(cat "$STATE/migrated" 2>/dev/null)" ]]; then
+    log "migrations skipped: same images and commands as the last successful run"
+    return
+  fi
+  rm -f "$STATE/migrated"
   [[ -z $(compose ps -q 2>/dev/null) ]] || no_deps=(--no-deps)
   while IFS=$'\t' read -r service command; do
     [[ -n $service ]] || continue
@@ -217,6 +226,19 @@ run_migrations() {
       MIGRATION_FAILED=$service
       return 1
     fi
+  done <"$MIGRATIONS"
+  [[ -z $done_with ]] || printf '%s\n' "$done_with" >"$STATE/migrated"
+}
+
+# One line per migration: service, the image id its reference now names, and the command.
+migrations_fingerprint() {
+  local service command id CONFIG_JSON
+  [[ -s $MIGRATIONS ]] || return 1
+  CONFIG_JSON=$(compose config --format json)
+  while IFS=$'\t' read -r service command; do
+    [[ -n $service ]] || continue
+    id=$(image_id "$(service_ref "$service")") && [[ -n $id ]] || return 1
+    printf '%s\t%s\t%s\n' "$service" "$id" "$command"
   done <"$MIGRATIONS"
 }
 
