@@ -686,6 +686,7 @@ kit deploy --env staging</code></pre>
 
 <h3>Migrations</h3>
 <p>Entries under <code>migrate:</code> run in order with the new images, after pulling and before any container is replaced. On a live stack they run with <code>--no-deps</code>, so a migration never starts or recreates the database it talks to. A failing migration aborts the deploy with the old release still serving and the old files back in place. A migration service cannot have a fixed IP address; use another service built from the same image. Images that migrate in their own start command need no entries.</p>
+<p>A deploy skips the migrations when every entry’s image id and command match the last run that succeeded, recorded in <code>.kit/state/migrated</code>. A failed run is never recorded, so it runs again on the next deploy. Delete that file to force a run, for example after restoring the database from an older backup.</p>
 <div class="caution"><b class="t">Caution</b>If a deploy fails after its migrations have run, the restored release runs against the migrated database. Keep migrations compatible with the release before them: add columns and tables first, remove them in a later release.</div>
 
 <h3>Concurrency</h3>
@@ -1124,6 +1125,7 @@ kit logs api --since 1h | grep ' 401 '       <span class="c"># one service's log
         ├── current           <span class="c">label of the running release</span>
         ├── previous
         ├── restored          <span class="c">only after a restore or rollback</span>
+        ├── migrated          <span class="c">image ids and commands of the last successful migration</span>
         └── history
 
 ~/apps/traefik/               <span class="c">own servers only</span>
