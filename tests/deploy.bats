@@ -174,14 +174,14 @@ setup() {
 @test "the target and where each part came from are printed before connecting" {
   kit deploy --tag sha-aaa
   run kit status
-  [[ $output == *"target: deploy@203.0.113.10:22 apps/sample-app (host from manifest, user from manifest, port from default)"* ]]
+  [[ $output == *"target: deploy@vps.example.com:22 apps/sample-app (host from manifest, user from manifest, port from default)"* ]]
 }
 
 @test "the manifest's host wins over VPS_HOST, with a warning" {
   kit deploy --tag sha-aaa
   VPS_HOST=other.invalid run kit status
-  [[ $output == *"VPS_HOST is set but environments.prod.host"*"(203.0.113.10) is used"* ]]
-  [[ $output == *"target: deploy@203.0.113.10"* ]]
+  [[ $output == *"VPS_HOST is set but environments.prod.host"*"(vps.example.com) is used"* ]]
+  [[ $output == *"target: deploy@vps.example.com"* ]]
 }
 
 @test "VPS_HOST fills in when the manifest has no host" {
@@ -205,7 +205,7 @@ setup() {
 
 @test "ssh ends option parsing before the destination" {
   kit deploy --tag sha-aaa
-  grep -q -- '-o BatchMode=yes -- deploy@203.0.113.10' "$REMOTE_HOME/.ssh-options"
+  grep -q -- '-o BatchMode=yes -- deploy@vps.example.com' "$REMOTE_HOME/.ssh-options"
 }
 
 @test "status says when the server cannot pull from the registry" {

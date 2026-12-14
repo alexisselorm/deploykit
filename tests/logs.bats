@@ -13,7 +13,7 @@ setup() {
   run --separate-stderr kit logs api --tail 50 --since 1h
   [ "$status" -eq 0 ]
   [ "$output" = "logs --tail 50 --since 1h api" ]
-  [[ $stderr == *"target: deploy@203.0.113.10"* ]]
+  [[ $stderr == *"target: deploy@vps.example.com"* ]]
 }
 
 @test "logs runs compose in the app directory with the project's compose file" {
