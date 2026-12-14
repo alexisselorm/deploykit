@@ -23,8 +23,8 @@ EOF
   yq -i '.environments.prod.port = 2222' deploy/manifest.yml
   run --separate-stderr kit ci known-hosts
   [ "$status" -eq 0 ]
-  [[ $output == *"203.0.113.10 ssh-ed25519 AAAA"* ]]
-  [[ $output == *"[203.0.113.10]:2222 ssh-ed25519 AAAA"* ]]
+  [[ $output == *"vps.example.com ssh-ed25519 AAAA"* ]]
+  [[ $output == *"[vps.example.com]:2222 ssh-ed25519 AAAA"* ]]
   [[ $stderr == *"SHA256:"* ]]
   [[ $output != *"#"* ]]
 }

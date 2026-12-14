@@ -59,7 +59,7 @@ environments:
   prod:
     server: own                   # own | shared
     dir: apps/sample-app          # default apps/<project>; where the stack already runs
-    host: 203.0.113.10            # wins over VPS_HOST / VPS_USER / VPS_PORT, which only fill gaps
+    host: vps.example.com            # wins over VPS_HOST / VPS_USER / VPS_PORT, which only fill gaps
     user: deploy
 ```
 
@@ -130,7 +130,7 @@ kit logs api --since 1h | grep ' 401 '    # also -f, -n/--tail, --until, -t, --n
 deploy too. Logs go to stdout and the target line to stderr, so pipes see only logs.
 
 Every command that connects prints its target first, and where each part came from:
-`target: deploy@203.0.113.10:22 apps/sample-app (host from manifest, ...)`.
+`target: deploy@vps.example.com:22 apps/sample-app (host from manifest, ...)`.
 
 A deploy decrypts the env files into a temp dir and uploads them with the compose file to
 `.kit/incoming` in the app directory (mode 600). On the server it swaps them in (keeping the

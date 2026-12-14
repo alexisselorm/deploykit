@@ -300,7 +300,7 @@ svg .ld { stroke: var(--graphite); stroke-width: 1.1; fill: none; stroke-dasharr
   <rect x="492" y="28" width="148" height="112" rx="3" class="p"/>
   <text x="504" y="48" class="t">environments.prod</text>
   <text x="504" y="66" class="m">server: own</text>
-  <text x="504" y="80" class="m">host: 203.0.113.10</text>
+  <text x="504" y="80" class="m">host: vps.example.com</text>
   <text x="504" y="94" class="m">user: deploy</text>
   <text x="504" y="108" class="m">port: 22</text>
   <text x="504" y="122" class="m">dir: apps/sample-app</text>
@@ -317,7 +317,7 @@ svg .ld { stroke: var(--graphite); stroke-width: 1.1; fill: none; stroke-dasharr
 
   <rect x="492" y="246" width="148" height="72" rx="3" class="b"/>
   <text x="504" y="266" class="t">Target</text>
-  <text x="504" y="284" class="m">deploy@203.0.113.10:22</text>
+  <text x="504" y="284" class="m">deploy@vps.example.com:22</text>
   <text x="504" y="298" class="m">~/apps/sample-app</text>
   <line x1="566" y1="140" x2="566" y2="242" class="ln" marker-end="url(#ah)"/>
 
@@ -345,7 +345,7 @@ svg .ld { stroke: var(--graphite); stroke-width: 1.1; fill: none; stroke-dasharr
 <h3>How to see the target before acting</h3>
 <ul>
   <li><code>kit status</code> connects and prints the app, environment, server kind, app directory and running release, and changes nothing.</li>
-  <li>Every command that connects prints its target first, and where each part came from: <code>target: deploy@203.0.113.10:22 apps/sample-app (host from manifest, user from manifest, port from default)</code>. In CI this line is readable even though secret values are masked.</li>
+  <li>Every command that connects prints its target first, and where each part came from: <code>target: deploy@vps.example.com:22 apps/sample-app (host from manifest, user from manifest, port from default)</code>. In CI this line is readable even though secret values are masked.</li>
   <li><code>kit env diff</code> compares the repository with that server’s env files by key name only: a server that belongs to another project shows up as a wall of differences.</li>
 </ul>
 
@@ -449,7 +449,7 @@ environments:
   prod:
     server: own
     dir: apps/sample-app
-    host: 203.0.113.10
+    host: vps.example.com
     user: deploy
     port: 22</code></pre>
 

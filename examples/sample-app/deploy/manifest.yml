@@ -17,5 +17,5 @@ environments:
   prod:
     server: shared
     dir: apps/sample-app
-    host: 203.0.113.10
+    host: vps.example.com
     user: deploy
