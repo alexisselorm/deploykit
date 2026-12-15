@@ -35,6 +35,8 @@ record() {
   printf '%s %s%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" "$by" >>"$STATE/history"
 }
 label_of() { cat "$STATE/$1" 2>/dev/null || true; }
+# Through a temporary file and a rename, so a kill never leaves a label empty or half written.
+write_label() { printf '%s\n' "$2" >"$STATE/.$1.tmp" && mv -f "$STATE/.$1.tmp" "$STATE/$1"; }
 
 # No -p: compose names the project after this directory, exactly as a manual
 # `docker compose` here would, so existing stacks and container_names keep matching.
@@ -130,20 +132,23 @@ restore_release() {
   touch "$STATE/restored"
 }
 
+# The labels are written after every tag has moved, previous first: an interruption leaves
+# them naming the release the tags held before, never one they do not hold yet.
 promote_running_to_current() {
-  local label=$1 service id
+  local label=$1 service id previous=""
   if have_release current && ! matches_release current; then
+    previous=$(label_of current)
     while IFS= read -r service; do
       has_image "$(release_tag "$service" current)" \
         && docker tag "$(release_tag "$service" current)" "$(release_tag "$service" previous)"
     done < <(managed_services)
-    label_of current >"$STATE/previous"
   fi
   while IFS= read -r service; do
     id=$(running_image "$service") || continue
     docker tag "$id" "$(release_tag "$service" current)"
   done < <(managed_services)
-  echo "$label" >"$STATE/current"
+  [[ -z $previous ]] || write_label previous "$previous"
+  write_label current "$label"
 }
 
 # New files arrive in .kit/incoming. They replace the live ones only for this deploy; the
@@ -158,7 +163,8 @@ apply_incoming() {
     file=${file#./}
     if [[ -e $file ]]; then
       mkdir -p "$BACKUP/$(dirname "$file")"
-      cp -p "$file" "$BACKUP/$file"
+      # Renamed into place, so a kill mid-copy never leaves a torn file for recovery to restore.
+      cp -p "$file" "$BACKUP/.partial" && mv -f "$BACKUP/.partial" "$BACKUP/$file"
     else
       printf '%s\n' "$file" >>"$BACKUP/.new-files"
     fi
@@ -173,14 +179,25 @@ restore_files() {
   local file
   while IFS= read -r -d '' file; do
     file=${file#./}
-    [[ $file == .new-files ]] && continue
+    [[ $file == .new-files || $file == .partial ]] && continue
     cp -p "$BACKUP/$file" "$file"
   done < <(cd "$BACKUP" && find . -type f -print0)
   while IFS= read -r file; do
     [[ -n $file ]] && rm -f "$file"
-  done <"$BACKUP/.new-files"
+  done < <(cat "$BACKUP/.new-files" 2>/dev/null)
   rm -rf "$BACKUP"
   log "restored the previous compose and env files"
+}
+
+# A backup that outlived its deploy means that deploy was killed (a dropped SSH connection, a
+# cancelled CI job) after it began swapping files in and before it finished. The live files
+# are then partly the new upload while the containers still run the old release, so the
+# backup is put back before anything else reads them.
+recover_interrupted() {
+  [[ -d $BACKUP ]] || return 0
+  log "an earlier deploy stopped before it finished; putting back the files it replaced"
+  restore_files
+  record "recovered the files of an interrupted deploy"
 }
 
 REGISTRY=""
@@ -273,9 +290,10 @@ deploy() {
   fi
 
   if up_managed; then
+    # The new files now run, so they are no longer something to put back.
+    rm -rf "$BACKUP"
     promote_running_to_current "$label"
     record "deployed $label"
-    rm -rf "$BACKUP"
     compose ps
     log "deployed $label"
     # In the background, off the deploy's clock. Releases are tagged, so nothing a rollback
@@ -314,8 +332,8 @@ rollback() {
       docker rmi "$swap" >/dev/null
     fi
   done < <(managed_services)
-  echo "$to" >"$STATE/current"
-  echo "$from" >"$STATE/previous"
+  write_label previous "$from"
+  write_label current "$to"
   record "rolled back to $to"
   compose ps
   log "running $to; the next deploy pulls fresh images again"
@@ -399,6 +417,7 @@ status() {
   echo "current:   $(label_of current)"
   echo "previous:  $(label_of previous)"
   [[ ! -f $STATE/restored ]] || echo "restored:  yes (images point at a recorded release; the next deploy pulls again)"
+  [[ ! -d $BACKUP ]] || echo "interrupted: a deploy stopped before it finished; the next deploy or rollback puts its replaced files back"
   ((${#PROTECTED[@]} == 0)) || echo "protected: ${PROTECTED[*]}"
   check_registry_access || true
   echo
@@ -428,6 +447,7 @@ case $action in
     if [[ $action == deploy && -n ${KIT_UPLOAD_ID:-} && $(cat .kit/upload-id 2>/dev/null) != "$KIT_UPLOAD_ID" ]]; then
       die "another upload replaced this deploy's files before it started; nothing was changed, deploy again"
     fi
+    [[ $action == plan ]] || recover_interrupted
     preflight
     if [[ -n ${login_registry:-} ]]; then registry_login "$login_registry" "$login_user"; fi
     case $action in
