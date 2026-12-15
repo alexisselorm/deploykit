@@ -14,6 +14,8 @@ on:
 
 jobs:
   deploy:
+    # A manual run can start from any branch; only main's files go to the server.
+    if: github.ref == 'refs/heads/main'
     permissions:
       contents: read
       packages: read
