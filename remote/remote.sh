@@ -35,6 +35,8 @@ record() {
   printf '%s %s%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" "$by" >>"$STATE/history"
 }
 label_of() { cat "$STATE/$1" 2>/dev/null || true; }
+# Through a temporary file and a rename, so a kill never leaves a label empty or half written.
+write_label() { printf '%s\n' "$2" >"$STATE/.$1.tmp" && mv -f "$STATE/.$1.tmp" "$STATE/$1"; }
 
 # No -p: compose names the project after this directory, exactly as a manual
 # `docker compose` here would, so existing stacks and container_names keep matching.
@@ -130,20 +132,23 @@ restore_release() {
   touch "$STATE/restored"
 }
 
+# The labels are written after every tag has moved, previous first: an interruption leaves
+# them naming the release the tags held before, never one they do not hold yet.
 promote_running_to_current() {
-  local label=$1 service id
+  local label=$1 service id previous=""
   if have_release current && ! matches_release current; then
+    previous=$(label_of current)
     while IFS= read -r service; do
       has_image "$(release_tag "$service" current)" \
         && docker tag "$(release_tag "$service" current)" "$(release_tag "$service" previous)"
     done < <(managed_services)
-    label_of current >"$STATE/previous"
   fi
   while IFS= read -r service; do
     id=$(running_image "$service") || continue
     docker tag "$id" "$(release_tag "$service" current)"
   done < <(managed_services)
-  echo "$label" >"$STATE/current"
+  [[ -z $previous ]] || write_label previous "$previous"
+  write_label current "$label"
 }
 
 # New files arrive in .kit/incoming. They replace the live ones only for this deploy; the
@@ -327,8 +332,8 @@ rollback() {
       docker rmi "$swap" >/dev/null
     fi
   done < <(managed_services)
-  echo "$to" >"$STATE/current"
-  echo "$from" >"$STATE/previous"
+  write_label previous "$from"
+  write_label current "$to"
   record "rolled back to $to"
   compose ps
   log "running $to; the next deploy pulls fresh images again"
