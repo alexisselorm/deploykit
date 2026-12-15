@@ -189,3 +189,50 @@ last_history() { tail -n 1 "$REMOTE_HOME/$APP_DIR_REL/.kit/state/history"; }
   (cd "$REMOTE_HOME/$APP_DIR_REL" && HOME=$REMOTE_HOME KIT_ACTOR='a b' KIT_ACTOR_VIA=ssh bash .kit/remote.sh rollback) 2>/dev/null
   [[ $(last_history) == *"rolled back to sha-aaa" ]]
 }
+
+live_api_env() { cat "$REMOTE_HOME/$APP_DIR_REL/env/api.env"; }
+
+@test "files a killed deploy swapped in are put back before the next deploy reads them" {
+  seed_remote_app
+  kit deploy --tag sha-aaa
+  printf 'changed-password' | kit env set env/api.env SMTP_PASSWORD
+  KILL_AT_PULL=1 run kit deploy --tag sha-bbb
+  [ "$status" -ne 0 ]
+  [[ $(live_api_env) == *"SMTP_PASSWORD=changed-password"* ]]
+  run kit status
+  [[ $output == *"interrupted: a deploy stopped before it finished"* ]]
+  # This deploy fails too: it must put back sha-aaa's files, not the killed deploy's.
+  FAIL_BUILD=sha-bbb run kit deploy --tag sha-bbb
+  [[ $output == *"an earlier deploy stopped before it finished"* ]]
+  [[ $(live_api_env) == *'SMTP_PASSWORD=sm$$tp#pass'* ]]
+  [ "$(remote_state current)" = sha-aaa ]
+  [[ $(last_history) == *"failed sha-bbb; restored sha-aaa"* ]]
+  grep -q "recovered the files of an interrupted deploy" "$REMOTE_HOME/$APP_DIR_REL/.kit/state/history"
+}
+
+@test "a rollback after a killed deploy runs with the files of the release it left" {
+  seed_remote_app
+  kit deploy --tag sha-aaa
+  printf 'bbb-password' | kit env set env/api.env SMTP_PASSWORD
+  kit deploy --tag sha-bbb
+  printf 'ccc-password' | kit env set env/api.env SMTP_PASSWORD
+  KILL_AT_PULL=1 run kit deploy --tag sha-ccc
+  [ "$status" -ne 0 ]
+  run kit rollback
+  [ "$status" -eq 0 ]
+  [[ $output == *"an earlier deploy stopped before it finished"* ]]
+  [[ $(live_api_env) == *"SMTP_PASSWORD=bbb-password"* ]]
+  [ "$(running api)" = id-sha-aaa-api ]
+  [ "$(remote_state current)" = sha-aaa ]
+  [ "$(remote_state previous)" = sha-bbb ]
+}
+
+@test "a deploy that finishes leaves nothing to recover and no temporary label files" {
+  kit deploy --tag sha-aaa
+  kit deploy --tag sha-bbb
+  run kit deploy --tag sha-ccc
+  [[ $output != *"stopped before it finished"* ]]
+  [ ! -e "$REMOTE_HOME/$APP_DIR_REL/.kit/backup" ]
+  [ -z "$(find "$REMOTE_HOME/$APP_DIR_REL/.kit/state" -name '*.tmp')" ]
+  [ "$(remote_state previous)" = sha-bbb ]
+}

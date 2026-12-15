@@ -95,6 +95,8 @@ if [[ $1 == compose ]]; then
       else echo "name: $(basename "$PWD")"; fi
       exit 0 ;;
     pull)
+      # The deploy dies here, after swapping its files in, as a dropped connection would leave it.
+      [[ -z ${KILL_AT_PULL:-} ]] || kill -9 "$PPID"
       [[ -z ${FAIL_PULL:-} ]] || exit 1
       targets=("$@"); ((${#targets[@]})) || targets=($FAKE_SERVICES)
       for svc in "${targets[@]}"; do

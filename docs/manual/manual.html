@@ -1065,6 +1065,7 @@ jobs:
   <tr><td><code>registry: cannot read …</code></td><td>Server has no valid login for that registry</td><td>Deploy from CI, or pass a token (11.8)</td></tr>
   <tr><td>A CI deploy shows “cancelled”, “a newer deploy supersedes a waiting one”</td><td>A newer deploy was queued behind the running one</td><td>Nothing; the newer run deploys a later commit</td></tr>
   <tr><td><code>deploy of … failed; restored …</code></td><td>Health checks failed or timed out</td><td>Read the printed logs; fix; redeploy</td></tr>
+  <tr><td><code>an earlier deploy stopped before it finished; putting back the files it replaced</code>, or <code>interrupted:</code> in <code>kit status</code></td><td>A deploy was killed (dropped SSH, cancelled CI job) after it began swapping in files</td><td>Nothing; the next deploy or rollback puts the old files back before it starts</td></tr>
   <tr><td><code>no earlier release to roll back to</code></td><td>First deploy to an empty server failed</td><td>Fix the cause; nothing was running before</td></tr>
   <tr><td><code>no previous release recorded</code></td><td>Only one release exists</td><td>Nothing to roll back to</td></tr>
   <tr><td><code>already publishes port 443</code></td><td>Another proxy runs on the server</td><td>Remove it, or keep using it and mark the project <code>bundled</code></td></tr>
