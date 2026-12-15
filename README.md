@@ -235,25 +235,21 @@ run deploys a later commit that includes its changes. `kit check` prints the kit
 if the manifest uses a key that CI's pinned version predates. See [examples/sample-app](examples/sample-app) for per-service workflows
 calling a shared `deploy.yml`.
 
+Store these as secrets of the GitHub Environment the job runs in (`gh secret set NAME --env
+prod`), not as repository secrets, and limit that Environment's deployment branches to `main`
+(Settings → Environments). Any workflow on any branch can read a repository secret, so anyone
+who can push a branch could print the server's SSH key and the age key, past every approval
+rule.
+
 | Secret | |
 |---|---|
-| `DEPLOYKIT_SSH_KEY` | private half of deploykit's read-only deploy key |
 | `SOPS_AGE_KEY` | CI's age private key |
 | `VPS_SSH_KEY` | private key for the deploy user |
-| `VPS_KNOWN_HOSTS` | `kit ci known-hosts \| gh secret set VPS_KNOWN_HOSTS`, after checking the printed fingerprints |
+| `VPS_KNOWN_HOSTS` | `kit ci known-hosts \| gh secret set VPS_KNOWN_HOSTS --env prod`, after checking the printed fingerprints |
 | `VPS_HOST`, `VPS_USER` or `VPS_USERNAME`, `VPS_PORT` | only used where the manifest has no `host`/`user`/`port` |
 
-The deploy job runs in the GitHub Environment named after the kit environment, so approval
-rules and client-specific secrets can live there.
-
-This repository is private. Repositories owned by the same account can call its workflow
-(Settings → Actions → Access: "user"), and check out the kit with a read-only deploy key:
-
-```bash
-ssh-keygen -t ed25519 -N '' -C deploykit-ci -f deploykit-ci
-gh repo deploy-key add deploykit-ci.pub -R alexisselorm/deploykit -t deploykit-ci
-gh secret set DEPLOYKIT_SSH_KEY -R <owner>/<project> < deploykit-ci
-```
+The deploy job runs in the GitHub Environment named after the kit environment, so its
+approval rules and branch limits apply to every deploy.
 
 ## Without the kit
 

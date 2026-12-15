@@ -21,5 +21,5 @@ cmd_ci_known_hosts() {
 
   ssh-keygen -lf - <<<"$scanned" >&2
   info "compare these fingerprints with the server's own (ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub, run on it),"
-  info "then store them: kit ci known-hosts --env $KIT_ENV | gh secret set VPS_KNOWN_HOSTS"
+  info "then store them: kit ci known-hosts --env $KIT_ENV | gh secret set VPS_KNOWN_HOSTS --env $KIT_ENV"
 }

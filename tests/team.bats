@@ -127,3 +127,32 @@ values_of() { grep -v '^sops_' "deploy/prod/env/$1.sops"; }
   [ "$status" -ne 0 ]
   [[ $output == *"not in deploy/team.yml"* ]]
 }
+
+@test "an earlier .sops.yaml rule matching the environment stops add, remove and list" {
+  kit team add bob "$BOB"
+  # A catch-all rule first: sops would encrypt with it, ignoring the rule kit team edits.
+  AGE=$BOB yq -i '.creation_rules = [{"path_regex": "^deploy/", "age": strenv(AGE)}] + .creation_rules' .sops.yaml
+  before=$(cat .sops.yaml)
+  run kit team remove bob
+  [ "$status" -ne 0 ]
+  [[ $output == *"creation_rules[0] also matches deploy/prod/"* ]]
+  [ "$(cat .sops.yaml)" = "$before" ]
+  run kit team add carol "$RECIPIENT"
+  [ "$status" -ne 0 ]
+  run kit team list
+  [[ $output == *"creation_rules[0] also matches deploy/prod/"* ]]
+  [[ $output != *"$BOB"* ]]
+}
+
+@test "a rule without path_regex matches every file, so it also shadows the environment" {
+  yq -i '.creation_rules += [{"age": "age1unused"}] | .creation_rules = [.creation_rules[-1]] + .creation_rules[:-1]' .sops.yaml
+  run kit team add bob "$BOB"
+  [ "$status" -ne 0 ]
+  [[ $output == *"creation_rules[0] also matches deploy/prod/"* ]]
+}
+
+@test "a rule for another path before the environment's rule is fine" {
+  yq -i '.creation_rules = [{"path_regex": "^secrets/", "age": "age1unused"}] + .creation_rules' .sops.yaml
+  kit team add bob "$BOB"
+  [ "$(yq '.creation_rules[1].age' .sops.yaml)" = "$RECIPIENT,$BOB" ]
+}

@@ -141,7 +141,7 @@ svg .ld { stroke: var(--graphite); stroke-width: 1.1; fill: none; stroke-dasharr
   </svg>
   <div class="meta">
     <div><b>Applies to</b>deploykit v2.x<br>manifest version 2</div>
-    <div><b>Repository</b>github.com/alexisselorm/deploykit<br>private</div>
+    <div><b>Repository</b>github.com/alexisselorm/deploykit<br>public, MIT</div>
     <div><b>Edition</b>November 2026</div>
   </div>
 </section>
@@ -382,7 +382,7 @@ age-keygen -o ~/.config/sops/age/keys.txt
 <h3>A key for CI</h3>
 <p>Create a separate key per client or per project for CI, so revoking one pipeline’s access never touches another:</p>
 <pre><code>age-keygen -o ci-sample-app.key
-gh secret set SOPS_AGE_KEY -R &lt;owner&gt;/&lt;project&gt; &lt; ci-sample-app.key
+gh secret set SOPS_AGE_KEY --env prod -R &lt;owner&gt;/&lt;project&gt; &lt; ci-sample-app.key
 <span class="c"># keep the public key for kit init --recipient; then delete the file</span></code></pre>
 
 <h3>SSH</h3>
@@ -932,7 +932,7 @@ kit deploy --env staging</code></pre>
 
   <rect x="330" y="96" width="160" height="112" rx="3" class="a"/>
   <text x="340" y="116" class="t">deploykit deploy.yml@v2</text>
-  <text x="340" y="134" class="m">checkout kit (deploy key)</text>
+  <text x="340" y="134" class="m">checkout kit</text>
   <text x="340" y="148" class="m">install yq + sops</text>
   <text x="340" y="162" class="m">known_hosts + ssh-agent</text>
   <text x="340" y="176" class="m">kit check</text>
@@ -988,21 +988,14 @@ jobs:
 <h3>Secrets</h3>
 <table class="keep">
   <thead><tr><th style="width:30%">Secret</th><th>Purpose</th></tr></thead>
-  <tr><td><code>DEPLOYKIT_SSH_KEY</code></td><td>Private half of deploykit’s read-only deploy key; lets the job check out the private kit</td></tr>
   <tr><td><code>SOPS_AGE_KEY</code></td><td>The CI age private key for this project</td></tr>
   <tr><td><code>VPS_SSH_KEY</code></td><td>Private key of the server’s deploy user</td></tr>
-  <tr><td><code>VPS_KNOWN_HOSTS</code></td><td><code>kit ci known-hosts | gh secret set VPS_KNOWN_HOSTS</code>, after comparing the printed fingerprints with the server’s own. It holds both host forms ssh looks up, so it survives a port change.</td></tr>
+  <tr><td><code>VPS_KNOWN_HOSTS</code></td><td><code>kit ci known-hosts | gh secret set VPS_KNOWN_HOSTS --env prod</code>, after comparing the printed fingerprints with the server’s own. It holds both host forms ssh looks up, so it survives a port change.</td></tr>
   <tr><td><code>VPS_HOST</code>, <code>VPS_USER</code> or <code>VPS_USERNAME</code>, <code>VPS_PORT</code></td><td>Only used where the manifest has no <code>host</code>/<code>user</code>/<code>port</code></td></tr>
 </table>
 <p>A deploy that is still waiting when a newer one for the same repository and environment arrives is cancelled by GitHub, which keeps only the newest waiting run. It shows as “cancelled” in the Actions list, and GitHub’s message quotes the group name: <em>a newer deploy supersedes a waiting one</em>. Nothing is lost: the newer run deploys a later commit that includes the cancelled one’s changes. A deploy that has already started is never cancelled.</p>
 <p>The job’s log shows the resolved target and where each part came from, even though secret values are masked. <code>kit check</code> prints the kit version the workflow runs next to your local one.</p>
-<p>Secrets defined on a GitHub Environment named after the kit environment override repository secrets, and that Environment’s protection rules (required reviewers, branch restrictions) apply to every deploy.</p>
-
-<h3>Access to the private kit</h3>
-<p>deploykit’s Actions access is set to “accessible from repositories owned by the user”, so your repositories may call its workflow. The workflow then checks out the kit’s code with <code>DEPLOYKIT_SSH_KEY</code>, because a calling repository’s <code>GITHUB_TOKEN</code> cannot read another private repository. Repositories under other accounts cannot use the workflow.</p>
-<pre><code>ssh-keygen -t ed25519 -N '' -C deploykit-ci -f deploykit-ci
-gh repo deploy-key add deploykit-ci.pub -R alexisselorm/deploykit -t deploykit-ci
-gh secret set DEPLOYKIT_SSH_KEY -R &lt;owner&gt;/&lt;project&gt; &lt; deploykit-ci</code></pre>
+<p>Store every secret above on the GitHub Environment named after the kit environment (<code>gh secret set NAME --env prod</code>), not on the repository, and limit that Environment’s deployment branches to <code>main</code>. Any workflow on any branch can read a repository secret, so anyone who can push a branch could print the server’s SSH key and the age key without passing a single approval rule. Environment secrets reach only jobs that run in that Environment, and its protection rules (required reviewers, branch limits) apply to every deploy.</p>
 
 <!-- ============================ 13 ============================ -->
 <h2><span class="n">Chapter 13</span>Command reference</h2>
