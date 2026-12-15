@@ -237,7 +237,6 @@ calling a shared `deploy.yml`.
 
 | Secret | |
 |---|---|
-| `DEPLOYKIT_SSH_KEY` | private half of deploykit's read-only deploy key |
 | `SOPS_AGE_KEY` | CI's age private key |
 | `VPS_SSH_KEY` | private key for the deploy user |
 | `VPS_KNOWN_HOSTS` | `kit ci known-hosts \| gh secret set VPS_KNOWN_HOSTS`, after checking the printed fingerprints |
@@ -245,15 +244,6 @@ calling a shared `deploy.yml`.
 
 The deploy job runs in the GitHub Environment named after the kit environment, so approval
 rules and client-specific secrets can live there.
-
-This repository is private. Repositories owned by the same account can call its workflow
-(Settings → Actions → Access: "user"), and check out the kit with a read-only deploy key:
-
-```bash
-ssh-keygen -t ed25519 -N '' -C deploykit-ci -f deploykit-ci
-gh repo deploy-key add deploykit-ci.pub -R alexisselorm/deploykit -t deploykit-ci
-gh secret set DEPLOYKIT_SSH_KEY -R <owner>/<project> < deploykit-ci
-```
 
 ## Without the kit
 

@@ -37,18 +37,11 @@ jobs:
       - name: Checkout project
         uses: actions/checkout@v7
 
-      # deploykit is private, and the caller's GITHUB_TOKEN cannot read other repositories.
-      - name: Require deploykit key
-        env:
-          DEPLOYKIT_SSH_KEY: ${{ secrets.DEPLOYKIT_SSH_KEY }}
-        run: '[ -n "$DEPLOYKIT_SSH_KEY" ] || { echo "::error::DEPLOYKIT_SSH_KEY secret is not set (read-only deploy key of alexisselorm/deploykit)"; exit 1; }'
-
       - name: Checkout deploykit
         uses: actions/checkout@v7
         with:
           repository: alexisselorm/deploykit
           ref: ${{ inputs.kit-ref }}
-          ssh-key: ${{ secrets.DEPLOYKIT_SSH_KEY }}
           persist-credentials: false
           path: .deploykit
 
