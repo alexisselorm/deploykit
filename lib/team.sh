@@ -27,7 +27,21 @@ rule_index() {
   [[ -n $i ]] || die ".sops.yaml has no rule for $1 (run: kit init --env $1 --server own|shared --recipient <age key>)"
   [[ $(yq ".creation_rules[$i] | has(\"key_groups\")" "$SOPS_CONFIG") != true ]] \
     || die ".sops.yaml uses key_groups for $1; kit team only manages a plain age: list"
+  local first
+  first=$(first_rule_for "$1")
+  [[ $first == "$i" ]] || die "$(shadowed_message "$1" "$first")"
   printf '%s\n' "$i"
+}
+
+# sops encrypts with the first creation rule that matches a file (a rule without path_regex
+# matches every file), so an earlier rule decides who can decrypt, not the one kit team edits.
+first_rule_for() {
+  P="deploy/$1/x.sops" yq '[.creation_rules[] | (.path_regex // "") as $r | strenv(P) | test($r)]
+    | to_entries | map(select(.value)) | .[0].key // ""' "$SOPS_CONFIG"
+}
+
+shadowed_message() {
+  printf '.sops.yaml creation_rules[%s] also matches deploy/%s/ and comes first, so sops encrypts with its keys, not the ones kit team manages; remove that rule or move it below' "$2" "$1"
 }
 
 # sops takes age recipients as a comma-separated string, possibly folded over lines; a YAML
@@ -127,9 +141,15 @@ cmd_team_list() {
   (($# == 0)) || die "team list takes no arguments"
   team_setup
   local env i key name any=0
+  local first
   while IFS=$'\t' read -r env i; do
     any=1
     printf '%s\n' "$env"
+    first=$(first_rule_for "$env")
+    if [[ $first != "$i" ]]; then
+      err "$(shadowed_message "$env" "$first")"
+      continue
+    fi
     while IFS= read -r key; do
       name=$(name_of_key "$key")
       printf '  %-20s %s\n' "${name:-(unnamed)}" "$key"
