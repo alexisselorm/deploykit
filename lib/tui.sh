@@ -9,7 +9,7 @@ cmd_tui() {
   elif [[ -x $KIT_ROOT/bin/kit-tui ]]; then
     bin=$KIT_ROOT/bin/kit-tui
   else
-    die "kit-tui is not installed (install with: install.sh --with-tui, or: uv tool install --from \"$KIT_ROOT/tui\")"
+    die "kit-tui is not installed (install with: install.sh --with-tui, or: uv tool install \"$KIT_ROOT/tui\")"
   fi
   [[ -x $bin ]] || die "kit-tui is not executable: $bin"
   exec "$bin" --project "$PROJECT_DIR" --env "$KIT_ENV" "$@"

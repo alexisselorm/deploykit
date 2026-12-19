@@ -220,16 +220,25 @@ extract_root() {
 }
 
 install_tui() {
-  command -v python3 >/dev/null 2>&1 || die "--with-tui needs python3 (3.11 or newer)"
-  python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)' \
-    || die "--with-tui needs Python 3.11 or newer"
   [ -f "$LIBDIR/tui/requirements.txt" ] || die "$LIBDIR/tui/requirements.txt is missing"
   rm -rf "$LIBDIR/.tui-venv"
-  python3 -m venv "$LIBDIR/.tui-venv" \
-    || die "could not create a virtual environment for the TUI (on Debian/Ubuntu: apt install python3-venv)"
-  "$LIBDIR/.tui-venv/bin/python" -m pip install --disable-pip-version-check --no-input \
-    --require-hashes -r "$LIBDIR/tui/requirements.txt" \
-    || die "could not install TUI dependencies (needs network access to PyPI)"
+  # uv needs neither python3-venv nor a system Python >= 3.11, so prefer it when present.
+  if command -v uv >/dev/null 2>&1; then
+    uv venv --quiet --python '>=3.11' "$LIBDIR/.tui-venv" \
+      || { rm -rf "$LIBDIR/.tui-venv"; die "uv could not create a Python 3.11+ environment for the TUI"; }
+    uv pip install --quiet --python "$LIBDIR/.tui-venv/bin/python" \
+      --require-hashes -r "$LIBDIR/tui/requirements.txt" \
+      || { rm -rf "$LIBDIR/.tui-venv"; die "could not install TUI dependencies (needs network access to PyPI)"; }
+  else
+    command -v python3 >/dev/null 2>&1 || die "--with-tui needs python3 (3.11 or newer) or uv"
+    python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)' \
+      || die "--with-tui needs Python 3.11 or newer (or uv)"
+    python3 -m venv "$LIBDIR/.tui-venv" \
+      || { rm -rf "$LIBDIR/.tui-venv"; die "could not create a virtual environment for the TUI (on Debian/Ubuntu: apt install python3-venv, or install uv)"; }
+    "$LIBDIR/.tui-venv/bin/python" -m pip install --disable-pip-version-check --no-input \
+      --require-hashes -r "$LIBDIR/tui/requirements.txt" \
+      || { rm -rf "$LIBDIR/.tui-venv"; die "could not install TUI dependencies (needs network access to PyPI)"; }
+  fi
   cat >"$LIBDIR/bin/kit-tui" <<'LAUNCHER'
 #!/bin/sh
 SELF=$0

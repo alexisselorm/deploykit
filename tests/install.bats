@@ -205,6 +205,16 @@ fi
 exit 0
 EOF
   chmod +x "$fake/python3"
+  # The installer prefers uv when present; fake it too so the test never hits the network.
+  cat >"$fake/uv" <<'EOF'
+#!/bin/sh
+if [ "${1:-}" = "venv" ]; then
+  for dir in "$@"; do :; done
+  exec python3 -m venv "$dir"
+fi
+exit 0
+EOF
+  chmod +x "$fake/uv"
 
   prefix=$BATS_TEST_TMPDIR/prefix
   run env PATH="$fake:$PATH" sh "$KIT_REPO/install.sh" --from "$KIT_REPO" --prefix "$prefix" --with-tui
