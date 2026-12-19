@@ -361,6 +361,7 @@ svg .ld { stroke: var(--graphite); stroke-width: 1.1; fill: none; stroke-dasharr
   <tr><td>Your machine</td><td>bash 4+, ssh, tar, git, jq</td><td>Linux or WSL; macOS needs a newer bash than the system one</td></tr>
   <tr><td></td><td>yq v4.54.1, sops v3.13.3</td><td>Pinned and checksum-verified by <code>install-deps.sh</code> (shipped with the kit, or <code>--with-deps</code>)</td></tr>
   <tr><td></td><td>age</td><td>From your package manager; used to create keys</td></tr>
+  <tr><td></td><td>python3 3.11+ (optional)</td><td>Only for the terminal UI, installed with <code>--with-tui</code></td></tr>
   <tr><td>Server</td><td>bash, docker with compose, flock</td><td>Standard on Ubuntu and Debian</td></tr>
 </table>
 
@@ -368,7 +369,10 @@ svg .ld { stroke: var(--graphite); stroke-width: 1.1; fill: none; stroke-dasharr
 <pre><code>curl -fsSL https://raw.githubusercontent.com/alexisselorm/deploykit/main/install.sh | sh -s -- --with-deps
 sudo apt install age
 kit version</code></pre>
-<p>The installer downloads the release tarball and its checksum, verifies it, installs the library under <code>~/.local/lib/deploykit</code>, and links <code>~/.local/bin/kit</code>. Use <code>--version VER</code> to pin a release, <code>--prefix DIR</code> for another location, <code>--from DIR|TARBALL</code> to install offline from a checkout or tarball, and <code>--uninstall</code> to remove it. Updating is running the installer again. The installed tree is also a shell library: <code>source ~/.local/lib/deploykit/deploykit.sh</code> defines <code>kit_check</code>, <code>kit_deploy</code> and the other commands as functions that return a status instead of exiting your script.</p>
+<p>The installer downloads the release tarball and its checksum, verifies it, installs the library under <code>~/.local/lib/deploykit</code>, and links <code>~/.local/bin/kit</code>. Use <code>--version VER</code> to pin a release, <code>--prefix DIR</code> for another location, <code>--from DIR|TARBALL</code> to install offline from a checkout or tarball, <code>--with-tui</code> to also install <code>kit-tui</code>, and <code>--uninstall</code> to remove it. Updating is running the installer again. The installed tree is also a shell library: <code>source ~/.local/lib/deploykit/deploykit.sh</code> defines <code>kit_check</code>, <code>kit_deploy</code> and the other commands as functions that return a status instead of exiting your script.</p>
+
+<h3>Terminal UI</h3>
+<p><code>kit tui</code> opens <code>kit-tui</code>, an optional Textual app over the same installed CLI (needs Python 3.11+ and PyPI access when installed). It has Overview, Env files, Team, Logs and Server tabs. <code>?</code> lists keys, <code>1</code> to <code>5</code> switch tabs, <code>]</code> and <code>[</code> switch environments, <code>d</code> runs a dry-run plan and then a confirmed deploy, <code>r</code> confirms a rollback, and <code>q</code> quits. Mutations ask for confirmation, one job runs at a time, and env values are masked and sent on stdin. Read-only commands also accept <code>--json</code> for scripts; the contract is in <code>docs/json-api.md</code> in the repository.</p>
 
 <h3>Your age key</h3>
 <p>age keys are what sops encrypts to. Each person and each CI pipeline that must decrypt an environment has one. Create yours once per machine:</p>
@@ -997,7 +1001,7 @@ jobs:
 
 <!-- ============================ 13 ============================ -->
 <h2><span class="n">Chapter 13</span>Command reference</h2>
-<p class="lede">Every command accepts <code>--env ENV</code> (also <code>-e</code> or <code>--env=ENV</code>), defaulting to <code>prod</code>, and a leading <code>-C DIR</code> to run against another project directory.</p>
+<p class="lede">Every command accepts <code>--env ENV</code> (also <code>-e</code> or <code>--env=ENV</code>), defaulting to <code>prod</code>, and a leading <code>-C DIR</code> to run against another project directory. Read-only commands marked with <code>--json</code> emit a versioned JSON document on stdout (see <code>docs/json-api.md</code>).</p>
 
 <table>
   <thead><tr><th style="width:33%">Command</th><th>Does</th><th style="width:14%">Connects</th></tr></thead>
@@ -1005,12 +1009,14 @@ jobs:
   <tr><td><code>kit team add NAME [AGE]</code></td><td>Adds the key to the environment’s <code>.sops.yaml</code> rule, names it in <code>deploy/team.yml</code>, re-encrypts the environment’s files.</td><td>no</td></tr>
   <tr><td><code>kit team remove NAME|AGE</code><br><span class="mono" style="font-size:7.6pt;color:#6b7178">--yes (for ci)</span></td><td>Takes the key off the rule, rotates the data keys, lists the variables to rotate. Refuses to remove the last recipient.</td><td>no</td></tr>
   <tr><td><code>kit team list</code></td><td>Recipients of every environment, by name.</td><td>no</td></tr>
-  <tr><td><code>kit check</code></td><td>Validates manifest, compose, env files against examples, match entries and git hygiene. Exit 1 on errors.</td><td>no</td></tr>
+  <tr><td><code>kit check [--json]</code></td><td>Validates manifest, compose, env files against examples, match entries and git hygiene. Exit 1 on errors.</td><td>no</td></tr>
+  <tr><td><code>kit info [--json]</code></td><td>Project summary, services, discovered env files and resolved environments with target sources. No SSH, no decryption.</td><td>no</td></tr>
   <tr><td><code>kit render [--out DIR]</code></td><td>Checks, then writes the decrypted bundle to <code>.kit/render/&lt;env&gt;</code> or an empty <code>DIR</code>.</td><td>no</td></tr>
   <tr><td><code>kit deploy [--tag TAG]</code></td><td>Check, render, upload, deploy; restores the current release and its files if unhealthy.</td><td>yes</td></tr>
   <tr><td><code>kit deploy --dry-run</code></td><td>Uploads, prints what compose would recreate, removes the upload.</td><td>yes</td></tr>
   <tr><td><code>kit rollback</code></td><td>Restores the previous release’s images; swaps current and previous.</td><td>yes</td></tr>
-  <tr><td><code>kit status</code></td><td>Prints app, server kind, current and previous release, protected services, registry access, containers and recent history.</td><td>yes</td></tr>
+  <tr><td><code>kit status [--json]</code></td><td>Prints app, server kind, current and previous release, protected services, registry access, containers and recent history.</td><td>yes</td></tr>
+  <tr><td><code>kit tui</code></td><td>Opens the optional terminal UI (<code>kit-tui</code>): overview, env files, team, logs, server, deploy and rollback with confirmations.</td><td>as actions do</td></tr>
   <tr><td><code>kit logs [SERVICE]… [-f] [-n N] [--since T]</code></td><td>The server’s <code>docker compose logs</code> on stdout, for piping into <code>grep</code>. Also <code>--until</code>, <code>-t</code>, <code>--no-log-prefix</code>.</td><td>yes</td></tr>
   <tr><td><code>kit env pull [--force]</code></td><td>Encrypts the server’s env files into <code>deploy/&lt;env&gt;/</code>.</td><td>yes</td></tr>
   <tr><td><code>kit env import DIR</code></td><td>Encrypts env files from a local copy of the app directory.</td><td>no</td></tr>
@@ -1085,7 +1091,7 @@ kit logs api --since 1h | grep ' 401 '       <span class="c"># one service's log
   <tr><td>Volumes and databases are never copied or backed up</td><td>Back them up on the server on a schedule; copy them yourself when moving servers.</td></tr>
   <tr><td>Server identity rests on SSH host keys</td><td>Accept host keys deliberately; capture <code>VPS_KNOWN_HOSTS</code> from a trusted network.</td></tr>
   <tr><td>A manifest without <code>host</code> follows <code>VPS_HOST</code></td><td>Give every environment a <code>host</code>; check the printed target line.</td></tr>
-  <tr><td>No confirmation prompt before deploying</td><td>Run <code>kit deploy --dry-run</code>; protect production with GitHub Environment reviewers.</td></tr>
+  <tr><td>The CLI has no confirmation prompt before deploying</td><td>Run <code>kit deploy --dry-run</code>; protect production with GitHub Environment reviewers. <code>kit tui</code> confirms every deploy and rollback.</td></tr>
   <tr><td>A dry run cannot see images not yet pulled</td><td>It shows configuration-driven changes exactly; image updates appear on the real deploy.</td></tr>
   <tr><td>Protected services are never updated by the kit</td><td>Update them by hand in the app directory, at a moment you choose.</td></tr>
   <tr><td>Plaintext env files exist on the server</td><td>They are mode 600 in the deploy user’s home, as compose needs them. Limit who can log in as that user.</td></tr>

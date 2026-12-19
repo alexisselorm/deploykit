@@ -1,0 +1,27 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "deploykit-tui"
+version = "0.1.0"
+description = "Terminal UI for deploykit projects"
+requires-python = ">=3.11"
+dependencies = [
+  "textual==8.2.8",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest==9.2.0",
+]
+
+[project.scripts]
+kit-tui = "deploykit_tui.__main__:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/deploykit_tui"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "."]

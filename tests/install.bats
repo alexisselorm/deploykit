@@ -18,10 +18,14 @@ install() { # prefix [extra install.sh args...]
   [ -L "$prefix/bin/kit" ]
   [ -f "$prefix/lib/deploykit/deploykit.sh" ]
   [ -f "$prefix/lib/deploykit/lib/cli.sh" ]
+  [ -f "$prefix/lib/deploykit/lib/tui.sh" ]
   [ -f "$prefix/lib/deploykit/remote/traefik/docker-compose.yml" ]
   [ -f "$prefix/lib/deploykit/scripts/install-deps.sh" ]
+  [ -f "$prefix/lib/deploykit/tui/pyproject.toml" ]
+  [ -f "$prefix/lib/deploykit/tui/requirements.txt" ]
   [ ! -e "$prefix/lib/deploykit/.git" ]
   [ ! -e "$prefix/lib/deploykit/tests" ]
+  [ ! -e "$prefix/lib/deploykit/tui/tests" ]
 
   run sh -c 'cd / && "$1" version' _ "$prefix/bin/kit"
   [ "$status" -eq 0 ]
@@ -178,4 +182,46 @@ install() { # prefix [extra install.sh args...]
   [ "$status" -eq 0 ]
   [[ $output == *"left $prefix/bin/kit"* ]]
   [ -L "$prefix/bin/kit" ]
+}
+
+@test "installer --with-tui creates a launcher and uninstall removes it" {
+  fake=$BATS_TEST_TMPDIR/fakebin
+  mkdir -p "$fake"
+  cat >"$fake/python3" <<'EOF'
+#!/bin/sh
+if [ "${1:-}" = "-c" ]; then exit 0; fi
+if [ "${1:-}" = "-m" ] && [ "${2:-}" = "venv" ]; then
+  mkdir -p "$3/bin"
+  cat >"$3/bin/python" <<'PY'
+#!/bin/sh
+for arg in "$@"; do
+  if [ "$arg" = "--version" ]; then echo "deploykit-tui 0.1.0"; exit 0; fi
+done
+exit 0
+PY
+  chmod +x "$3/bin/python"
+  exit 0
+fi
+exit 0
+EOF
+  chmod +x "$fake/python3"
+
+  prefix=$BATS_TEST_TMPDIR/prefix
+  run env PATH="$fake:$PATH" sh "$KIT_REPO/install.sh" --from "$KIT_REPO" --prefix "$prefix" --with-tui
+  [ "$status" -eq 0 ]
+  [[ $output == *"tui:     $prefix/bin/kit-tui"* ]]
+  [ -L "$prefix/bin/kit-tui" ]
+  [ "$(readlink "$prefix/bin/kit-tui")" = "$prefix/lib/deploykit/bin/kit-tui" ]
+  [ -x "$prefix/lib/deploykit/bin/kit-tui" ]
+  run grep -q 'deploykit_tui' "$prefix/lib/deploykit/bin/kit-tui"
+  [ "$status" -eq 0 ]
+  run "$prefix/bin/kit-tui" --version
+  [ "$status" -eq 0 ]
+  [ "$output" = "deploykit-tui 0.1.0" ]
+
+  run sh "$KIT_REPO/install.sh" --uninstall --prefix "$prefix"
+  [ "$status" -eq 0 ]
+  [[ $output == *"removed $prefix/bin/kit-tui"* ]]
+  [ ! -e "$prefix/bin/kit-tui" ]
+  [ ! -e "$prefix/lib/deploykit" ]
 }

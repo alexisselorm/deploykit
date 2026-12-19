@@ -24,6 +24,13 @@ mkdir -p ~/.config/sops/age && age-keygen -o ~/.config/sops/age/keys.txt   # onc
 curl -fsSL https://raw.githubusercontent.com/alexisselorm/deploykit/main/install.sh | sh -s -- --with-deps
 ```
 
+`--with-tui` also installs the optional terminal UI, `kit-tui` (needs Python 3.11+ and PyPI
+access; dependencies install into a private virtualenv with hash-checked requirements):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/alexisselorm/deploykit/main/install.sh | sh -s -- --with-tui
+```
+
 Other options (`sh install.sh --help`): `--version VER` pins a release, `--prefix DIR` and
 `--bin-dir DIR` move the install, `--from DIR|TARBALL` installs from a local checkout or
 release tarball without the network, and `--uninstall` removes an installation. `--force`
@@ -63,10 +70,29 @@ kit_env_list -C ~/src/sample-app --env prod
 out=$(kit_status -C ~/src/sample-app)         # stdout can be captured
 ```
 
-Functions: `kit`, `deploykit`, `kit_check`, `kit_render`, `kit_deploy`, `kit_rollback`,
-`kit_status`, `kit_logs`, `kit_init`, `kit_version`, `kit_env` with
+Functions: `kit`, `deploykit`, `kit_check`, `kit_info`, `kit_render`, `kit_deploy`,
+`kit_rollback`, `kit_status`, `kit_logs`, `kit_init`, `kit_version`, `kit_env` with
 `kit_env_pull|import|diff|list|set|unset|edit`, `kit_team` with
-`kit_team_list|add|remove`, `kit_server_traefik`, `kit_ci_known_hosts`.
+`kit_team_list|add|remove`, `kit_server_traefik`, `kit_ci_known_hosts`, `kit_tui`.
+
+## Terminal UI
+
+`kit-tui` is an optional Textual app over the same installed kit CLI. Start it in a project:
+
+```bash
+kit tui                         # or: kit-tui -C ~/src/sample-app --env prod
+kit tui --kit-bin ./bin/kit     # run the UI against a checkout
+```
+
+Tabs: **Overview** (release, services, registry, history, check issues), **Env files** (key
+states; set, unset, edit, diff, pull), **Team** (add, confirmed removal), **Logs** (stream
+and stop), **Server** (Traefik install, known hosts). `?` lists keys, `1` to `5` switch tabs,
+`]` and `[` switch environments, `F5` refreshes, `d` deploys after a dry-run plan, `r`
+rolls back, `q` quits. Every mutation asks for confirmation, one mutating job runs at a
+time, and values entered for env set are masked and sent on stdin, never in argv.
+
+The UI calls the installed `kit` binary and never decrypts files or talks SSH itself. The
+read-only JSON contract it uses is documented in [docs/json-api.md](docs/json-api.md).
 
 
 ## What a project has
@@ -316,12 +342,15 @@ docker compose -f docker-compose.prod.yml up -d --wait
 scripts/install-deps.sh --dev ~/.local/bin     # pinned yq, sops, age, shellcheck, bats, parallel
 make lint                                      # shellcheck
 make test                                      # bats --jobs
+make tui-test                                  # pytest; needs textual + pytest first:
+# python3 -m pip install --require-hashes -r tui/requirements-dev.txt
 make dist                                      # release tarball + .sha256
 ```
 
 Deploy tests run the real remote script through `ssh` and `docker` stand-ins. Breaking
 changes bump the manifest `version` and the major tag (`v2`). CI runs shellcheck, the bats
-groups, and a package job that builds the release tarball, checks it holds only runtime
-files, and smoke-tests install and uninstall from it. Pushing a tag `vX.Y.Z` that matches
-`VERSION` runs `make check` and publishes `deploykit-X.Y.Z.tar.gz` and its `.sha256` on
-GitHub Releases, which is what `install.sh` downloads.
+groups, a package job that builds the release tarball, checks it holds only runtime files,
+and smoke-tests install and uninstall from it, and a TUI job that runs pytest and installs
+`kit-tui` with `--with-tui`. Pushing a tag `vX.Y.Z` that matches `VERSION` runs `make check`
+and the TUI tests, then publishes `deploykit-X.Y.Z.tar.gz` and its `.sha256` on GitHub
+Releases, which is what `install.sh` downloads.

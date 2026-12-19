@@ -40,7 +40,7 @@ jobs:
           - tests/deploy.bats
           - tests/releases.bats
           - tests/team.bats
-          - tests/envfiles.bats tests/init.bats tests/render.bats tests/server.bats tests/ci.bats tests/logs.bats tests/optional.bats tests/symlinks.bats
+          - tests/envfiles.bats tests/init.bats tests/render.bats tests/server.bats tests/ci.bats tests/logs.bats tests/optional.bats tests/symlinks.bats tests/json.bats tests/tui.bats
     name: test (${{ matrix.files }})
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -84,13 +84,24 @@ jobs:
           lib/common.sh
           lib/deploy.sh
           lib/envfiles.sh
+          lib/info.sh
           lib/init.sh
+          lib/json.sh
           lib/project.sh
           lib/server.sh
           lib/team.sh
+          lib/tui.sh
           remote/remote.sh
           remote/traefik/docker-compose.yml
           scripts/install-deps.sh
+          tui/pyproject.toml
+          tui/requirements.txt
+          tui/src/deploykit_tui/__init__.py
+          tui/src/deploykit_tui/__main__.py
+          tui/src/deploykit_tui/app.py
+          tui/src/deploykit_tui/kit.py
+          tui/src/deploykit_tui/modals.py
+          tui/uv.lock
           EOF
           diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/contents"
       - name: Smoke-test the installer from the release tarball
@@ -103,3 +114,27 @@ jobs:
           sh install.sh --uninstall --prefix "$RUNNER_TEMP/kit"
           test ! -e "$RUNNER_TEMP/kit/lib/deploykit"
           test ! -e "$RUNNER_TEMP/kit/bin/kit"
+
+  tui:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/tools
+      - name: Install TUI test dependencies
+        run: |
+          python3 -m venv "$RUNNER_TEMP/tui-venv"
+          "$RUNNER_TEMP/tui-venv/bin/python" -m pip install --disable-pip-version-check \
+            --require-hashes -r tui/requirements-dev.txt
+      - name: TUI tests
+        run: |
+          cd tui
+          PYTHONPATH=src:. "$RUNNER_TEMP/tui-venv/bin/python" -m pytest -q
+      - name: Install the TUI from a checkout with --with-tui
+        run: |
+          set -euo pipefail
+          sh install.sh --from . --prefix "$RUNNER_TEMP/tui-install" --with-tui
+          test -L "$RUNNER_TEMP/tui-install/bin/kit-tui"
+          "$RUNNER_TEMP/tui-install/bin/kit-tui" --version | grep -q "^deploykit-tui "
+          "$RUNNER_TEMP/tui-install/bin/kit" -C "$PWD" tui --help | grep -q "^usage: kit-tui"
+          test -x "$RUNNER_TEMP/tui-install/lib/deploykit/.tui-venv/bin/python"
+          test -f "$RUNNER_TEMP/tui-install/lib/deploykit/bin/kit-tui"

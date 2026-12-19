@@ -6,30 +6,33 @@ usage: kit [-C DIR] COMMAND [--env ENV] [options]
 
   init --server own|shared [--recipient AGE_KEY]... [--dir DIR] [--project NAME]
                                set up a project or environment; --server also records a move
-  check                        compare env files with their .example files, compose and manifest
+  check [--json]               compare env files with their .example files, compose and manifest
+  info [--json]                project summary, environments and resolved targets (no SSH)
   render [--out DIR]           decrypt env files into a deploy bundle (default .kit/render/ENV)
-  deploy [--tag TAG] [--dry-run]
+  deploy [--tag TAG] [--dry-run [--json]]
                                render, upload, deploy; restores the running release and its
                                files if unhealthy. --dry-run lists what would be recreated
   rollback                     switch the server back to the previous release
-  status                       show the running release on the server
+  status [--json]              show the running release on the server
   logs [SERVICE]... [-f] [-n N] [--since T] [--until T] [-t] [--no-log-prefix]
                                the server's docker compose logs, on stdout
 
   env pull [--force]           encrypt the server's env files into deploy/ENV/ (never on disk in plaintext)
   env import DIR               same, from a local copy of the server's app directory
-  env diff                     which keys differ between the repo and the server (no values shown)
-  env list                     keys per env file against its .example
+  env diff [--json]            which keys differ between the repo and the server (no values shown)
+  env list [--json]            keys per env file against its .example
   env set FILE KEY [--generate hex32|hex64|base64-32]
                                value from stdin; also sets keys listed with it under match
   env unset FILE KEY           remove a variable (and the keys listed with it under match)
   env edit FILE                open a decrypted env file in $EDITOR
 
-  team list                    who can decrypt each environment, by name
+  team list [--json]           who can decrypt each environment, by name
   team add NAME [AGE_KEY]      let NAME decrypt ENV (the key is remembered in deploy/team.yml)
   team remove NAME|AGE_KEY [--yes]
                                revoke: take the key off ENV, rotate its data keys, and list the
                                values to rotate, which git history still holds
+
+  tui [options]                open the terminal UI (kit-tui)
 
   server traefik --email ADDR  install the server-wide Traefik on an own server
   ci known-hosts               host key lines for the VPS_KNOWN_HOSTS secret
@@ -73,7 +76,8 @@ main() {
 
   need yq
   case $command in
-    check) run_check ;;
+    check) cmd_check "$@" ;;
+    info) cmd_info "$@" ;;
     render) cmd_render "$@" ;;
     deploy) cmd_deploy "$@" ;;
     rollback) cmd_rollback "$@" ;;
@@ -103,6 +107,7 @@ main() {
         *) usage >&2; exit 2 ;;
       esac
       ;;
+    tui) cmd_tui "$@" ;;
     server)
       local sub=${1:-}
       (($#)) && shift

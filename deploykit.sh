@@ -29,8 +29,12 @@ kit() (
   KIT_VERSION=$(cat "$root/VERSION")
   # shellcheck source=lib/common.sh
   source "$root/lib/common.sh"
+  # shellcheck source=lib/json.sh
+  source "$root/lib/json.sh"
   # shellcheck source=lib/project.sh
   source "$root/lib/project.sh"
+  # shellcheck source=lib/info.sh
+  source "$root/lib/info.sh"
   # shellcheck source=lib/envfiles.sh
   source "$root/lib/envfiles.sh"
   # shellcheck source=lib/deploy.sh
@@ -43,6 +47,8 @@ kit() (
   source "$root/lib/ci.sh"
   # shellcheck source=lib/team.sh
   source "$root/lib/team.sh"
+  # shellcheck source=lib/tui.sh
+  source "$root/lib/tui.sh"
   # shellcheck source=lib/cli.sh
   source "$root/lib/cli.sh"
 
@@ -52,6 +58,7 @@ kit() (
 deploykit() { kit "$@"; }
 
 kit_check() { kit check "$@"; }
+kit_info() { kit info "$@"; }
 kit_render() { kit render "$@"; }
 kit_deploy() { kit deploy "$@"; }
 kit_rollback() { kit rollback "$@"; }
@@ -73,6 +80,8 @@ kit_team() { kit team "$@"; }
 kit_team_list() { kit team list "$@"; }
 kit_team_add() { kit team add "$@"; }
 kit_team_remove() { kit team remove "$@"; }
+
+kit_tui() { kit tui "$@"; }
 
 kit_server_traefik() { kit server traefik "$@"; }
 kit_ci_known_hosts() { kit ci known-hosts "$@"; }

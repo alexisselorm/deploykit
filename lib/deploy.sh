@@ -100,14 +100,17 @@ registry_hint() {
 }
 
 cmd_deploy() {
-  local tag="" tag_given=0 dry_run=0
+  local tag="" tag_given=0 dry_run=0 json=0
   while (($#)); do
     case $1 in
       --tag) tag=${2:-}; tag_given=1; shift 2 || die "--tag needs a value" ;;
       --dry-run) dry_run=1; shift ;;
+      --json) json=1; shift ;;
       *) die "unknown option for deploy: $1" ;;
     esac
   done
+  ((json && !dry_run)) && die "--json is only supported with --dry-run"
+  ((json)) && need_json
   if ((tag_given)); then
     [[ $tag =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] || die "--tag must be a valid image tag (got '$tag')"
   fi
@@ -130,9 +133,12 @@ cmd_deploy() {
     info "dry run: nothing is pulled, migrated, recreated or installed"
     local app_dir
     if [[ $REMOTE_DIR == /* ]]; then app_dir=$(printf '%q' "$REMOTE_DIR"); else app_dir=\$HOME/$(printf '%q' "$REMOTE_DIR"); fi
+    local -a plan_args=()
+    [[ -n $tag ]] && plan_args+=("$tag")
+    ((json)) && plan_args+=(--json)
     KIT_REMOTE_SCRIPT=$REMOTE_DIR/.kit/dryrun/.kit/remote.sh \
       KIT_REMOTE_PREFIX="KIT_APP_DIR=$app_dir KIT_INCOMING=.kit/dryrun " \
-      remote_run plan ${tag:+"$tag"}
+      remote_run plan ${plan_args[@]+"${plan_args[@]}"}
     return
   fi
   # The deploy checks this id under its lock, so it refuses a bundle another upload replaced.
@@ -153,10 +159,35 @@ cmd_rollback() {
 }
 
 cmd_status() {
-  (($# == 0)) || die "status takes no arguments besides --env"
+  local json=0
+  while (($#)); do
+    case $1 in
+      --json) json=1; shift ;;
+      *) die "unknown option for status: $1" ;;
+    esac
+  done
   require_valid_manifest
   require_target
-  ssh_target "bash $(printf '%q' "$REMOTE_DIR/.kit/remote.sh") status" </dev/null
+  local script
+  script=$(printf '%q' "$REMOTE_DIR/.kit/remote.sh")
+  if ((!json)); then
+    ssh_target "bash $script status" </dev/null
+    return
+  fi
+  need_json
+  local out
+  if out=$(ssh_target "bash $script status --json" </dev/null 2>/dev/null); then
+    printf '%s\n' "$out"
+    return 0
+  fi
+  # An older installed remote.sh rejects --json. Fall back to its text status so a TUI can
+  # show it, with a field that says why the structured fields are absent.
+  local text
+  if ! text=$(ssh_target "bash $script status" </dev/null); then
+    return 1
+  fi
+  jq -n --argjson schema "$SCHEMA_VERSION" --arg text "$text" \
+    '{schema_version: $schema, fallback: "text", text: $text}'
 }
 
 # Runs compose directly rather than through .kit/remote.sh, so it also works on a server the

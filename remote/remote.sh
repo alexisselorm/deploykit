@@ -26,6 +26,25 @@ MIGRATION_FAILED=""
 
 log() { printf '[%s] %s\n' "$KIT_APP" "$*" >&2; }
 die() { log "error: $*"; exit 1; }
+json_quote() {
+  local s=$1
+  s=${s//\\/\\\\}
+  s=${s//\"/\\\"}
+  s=${s//$'\n'/\\n}
+  s=${s//$'\r'/\\r}
+  s=${s//$'\t'/\\t}
+  printf '"%s"' "$s"
+}
+json_list() {
+  local first=1 item
+  printf '['
+  for item in "$@"; do
+    ((first)) || printf ','
+    first=0
+    json_quote "$item"
+  done
+  printf ']'
+}
 record() {
   local by=""
   # Checked again here: the client is not trusted to have validated it.
@@ -348,11 +367,13 @@ project_name() {
 }
 
 # What a deploy of the uploaded files would do, without doing it.
-plan() {
-  local tag=$1 name
+PLAN_NAME="" PLAN_RECREATE=() PLAN_CREATE=() PLAN_UNCHANGED=() PLAN_OTHER=()
+plan_prepare() {
+  local tag=$1 name action line
   [[ -d $INCOMING ]] || die "nothing uploaded to plan"
   [[ -z $tag ]] || export IMAGE_TAG=$tag
   name=$(project_name)
+  PLAN_NAME=$name
   local planned=(docker compose -p "$name" --project-directory "$INCOMING" -f "$INCOMING/$KIT_COMPOSE_FILE")
   local services=() output
   mapfile -t services < <("${planned[@]}" config --services | while IFS= read -r s; do is_protected "$s" || echo "$s"; done)
@@ -362,24 +383,41 @@ plan() {
     output=$("${planned[@]}" --dry-run up -d --remove-orphans 2>&1) || true
   fi
   rm -rf "$INCOMING"
-  local action line recreate=() create=() unchanged=() other=()
+  PLAN_RECREATE=() PLAN_CREATE=() PLAN_UNCHANGED=() PLAN_OTHER=()
   while IFS= read -r line; do
     [[ $line =~ Container[[:space:]]+([^[:space:]]+)[[:space:]]+(Recreate|Create|Running|Start|Remove)[[:space:]]*$ ]] || continue
     action=${BASH_REMATCH[2]}
     case $action in
-      Recreate) recreate+=("${BASH_REMATCH[1]}") ;;
-      Create) create+=("${BASH_REMATCH[1]}") ;;
-      Running) unchanged+=("${BASH_REMATCH[1]}") ;;
-      *) other+=("${BASH_REMATCH[1]} ($action)") ;;
+      Recreate) PLAN_RECREATE+=("${BASH_REMATCH[1]}") ;;
+      Create) PLAN_CREATE+=("${BASH_REMATCH[1]}") ;;
+      Running) PLAN_UNCHANGED+=("${BASH_REMATCH[1]}") ;;
+      *) PLAN_OTHER+=("${BASH_REMATCH[1]} ($action)") ;;
     esac
   done <<<"$output"
-  echo "project:     $name in $APP_DIR"
-  echo "recreate:    ${recreate[*]:-none}"
-  echo "create:      ${create[*]:-none}"
-  echo "unchanged:   ${unchanged[*]:-none}"
-  ((${#other[@]} == 0)) || echo "other:       ${other[*]}"
+}
+
+plan() {
+  plan_prepare "$1"
+  echo "project:     $PLAN_NAME in $APP_DIR"
+  echo "recreate:    ${PLAN_RECREATE[*]:-none}"
+  echo "create:      ${PLAN_CREATE[*]:-none}"
+  echo "unchanged:   ${PLAN_UNCHANGED[*]:-none}"
+  ((${#PLAN_OTHER[@]} == 0)) || echo "other:       ${PLAN_OTHER[*]}"
   ((${#PROTECTED[@]} == 0)) || echo "protected:   ${PROTECTED[*]} (never pulled or recreated)"
   echo "note: images are compared as they are on the server now; a deploy pulls first"
+}
+
+plan_json() {
+  plan_prepare "$1"
+  printf '{"schema_version":1,"project":%s,"app_dir":%s,"recreate":%s,"create":%s,"unchanged":%s,"other":%s,"protected":%s,"note":%s}\n' \
+    "$(json_quote "$PLAN_NAME")" \
+    "$(json_quote "$APP_DIR")" \
+    "$(json_list ${PLAN_RECREATE[@]+"${PLAN_RECREATE[@]}"})" \
+    "$(json_list ${PLAN_CREATE[@]+"${PLAN_CREATE[@]}"})" \
+    "$(json_list ${PLAN_UNCHANGED[@]+"${PLAN_UNCHANGED[@]}"})" \
+    "$(json_list ${PLAN_OTHER[@]+"${PLAN_OTHER[@]}"})" \
+    "$(json_list ${PROTECTED[@]+"${PROTECTED[@]}"})" \
+    "$(json_quote "images are compared as they are on the server now; a deploy pulls first")"
 }
 
 # A reference names a registry only when its first path component looks like a host
@@ -426,6 +464,49 @@ status() {
   tail -n 5 "$STATE/history" 2>/dev/null || true
 }
 
+status_json() {
+  local service ref id line first=1
+  printf '{"schema_version":1,"app":%s,"environment":%s,"server":%s,"traefik":%s,"dir":%s,"current":%s,"previous":%s,"restored":%s,"interrupted":%s,"protected":%s,"services":[' \
+    "$(json_quote "$KIT_APP")" \
+    "$(json_quote "$KIT_ENV")" \
+    "$(json_quote "$KIT_SERVER")" \
+    "$(json_quote "$KIT_TRAEFIK")" \
+    "$(json_quote "$APP_DIR")" \
+    "$(json_quote "$(label_of current)")" \
+    "$(json_quote "$(label_of previous)")" \
+    "$(if [[ -f $STATE/restored ]]; then echo true; else echo false; fi)" \
+    "$(if [[ -d $BACKUP ]]; then echo true; else echo false; fi)" \
+    "$(json_list ${PROTECTED[@]+"${PROTECTED[@]}"})"
+  while IFS= read -r service; do
+    [[ -n $service ]] || continue
+    ref=$(service_ref "$service" || true)
+    id=$(running_image "$service" || true)
+    ((first)) || printf ','
+    first=0
+    printf '{"name":%s,"image":%s,"running_id":%s}' \
+      "$(json_quote "$service")" "$(json_quote "$ref")" "$(json_quote "$id")"
+  done < <(managed_services)
+  printf '],"registry":['
+  first=1
+  while IFS= read -r line; do
+    [[ -n $line ]] || continue
+    ((first)) || printf ','
+    first=0
+    json_quote "$line"
+  done < <(check_registry_access || true)
+  printf '],"history":['
+  first=1
+  if [[ -f $STATE/history ]]; then
+    while IFS= read -r line; do
+      [[ -n $line ]] || continue
+      ((first)) || printf ','
+      first=0
+      json_quote "$line"
+    done < <(tail -n 5 "$STATE/history")
+  fi
+  printf ']}\n'
+}
+
 action=${1:-}
 shift || true
 tag=""
@@ -434,6 +515,14 @@ if [[ $action == deploy || $action == plan ]] && [[ -n ${1:-} && $1 != --* ]]; t
   shift
   [[ $tag =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] || die "invalid tag: '$tag'"
 fi
+json_mode=0
+if [[ ${1:-} == --json ]]; then
+  case $action in
+    status | plan) json_mode=1; shift ;;
+    *) die "--json is only supported by status and plan" ;;
+  esac
+fi
+# dry-run plan with a registry token puts --login after --json
 if [[ ${1:-} == --login ]]; then
   [[ $# -eq 3 ]] || die "usage: --login REGISTRY USER (token on stdin)"
   login_registry=$2 login_user=$3
@@ -453,9 +542,9 @@ case $action in
     case $action in
       deploy) deploy "$tag" ;;
       rollback) rollback ;;
-      plan) plan "$tag" ;;
+      plan) if ((json_mode)); then plan_json "$tag"; else plan "$tag"; fi ;;
     esac
     ;;
-  status) status ;;
-  *) die "usage: remote.sh deploy [TAG] | plan [TAG] | rollback | status [--login REGISTRY USER]" ;;
+  status) if ((json_mode)); then status_json; else status; fi ;;
+  *) die "usage: remote.sh deploy [TAG] | plan [TAG] [--json] | rollback | status [--json] [--login REGISTRY USER]" ;;
 esac

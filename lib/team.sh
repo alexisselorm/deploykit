@@ -138,23 +138,59 @@ cmd_team_add() {
 }
 
 cmd_team_list() {
-  (($# == 0)) || die "team list takes no arguments"
+  local json=0
+  while (($#)); do
+    case $1 in
+      --json) json=1; shift ;;
+      *) die "team list takes no arguments: $1" ;;
+    esac
+  done
+  ((json)) && need_json
   team_setup
   local env i key name any=0
-  local first
+  local first msg
+  local -a env_parts=()
   while IFS=$'\t' read -r env i; do
     any=1
-    printf '%s\n' "$env"
     first=$(first_rule_for "$env")
     if [[ $first != "$i" ]]; then
-      err "$(shadowed_message "$env" "$first")"
+      msg=$(shadowed_message "$env" "$first")
+      err "$msg"
+      if ((json)); then
+        env_parts+=("$(jq -n --arg name "$env" --arg error "$msg" '{name: $name, recipients: [], error: $error}')")
+      fi
       continue
     fi
+    if ((!json)); then printf '%s\n' "$env"; fi
+    local recipient_rows=""
     while IFS= read -r key; do
       name=$(name_of_key "$key")
-      printf '  %-20s %s\n' "${name:-(unnamed)}" "$key"
+      if ((json)); then
+        recipient_rows+="${name:-}"$'\t'"$key"$'\n'
+      else
+        printf '  %-20s %s\n' "${name:-(unnamed)}" "$key"
+      fi
     done < <(rule_keys "$i")
+    if ((json)); then
+      local recipients_json
+      recipients_json=$(printf '%s' "$recipient_rows" \
+        | jq -R -s 'split("\n") | map(select(length > 0) | split("\t") | {name: (if .[0] == "" then null else .[0] end), key: .[1]})')
+      env_parts+=("$(jq -n --arg name "$env" --argjson recipients "$recipients_json" \
+        '{name: $name, recipients: $recipients}')")
+    fi
   done < <(yq "$RULE_ENVS" "$SOPS_CONFIG")
+  if ((json)); then
+    local envs_json
+    if ((${#env_parts[@]})); then
+      envs_json=$(printf '%s\n' "${env_parts[@]}" | jq -s -c .)
+    else
+      envs_json='[]'
+    fi
+    jq -n --argjson schema "$SCHEMA_VERSION" --argjson envs "$envs_json" \
+      '{schema_version: $schema, environments: $envs}'
+    ((any)) || info "no environments in .sops.yaml yet"
+    return 0
+  fi
   ((any)) || info "no environments in .sops.yaml yet"
 }
 

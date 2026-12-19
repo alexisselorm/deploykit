@@ -8,7 +8,8 @@ fi
 
 info() { printf '%s==>%s %s\n' "$C_BLUE" "$C_RESET" "$*" >&2; }
 ok()   { printf '%sok:%s %s\n' "$C_GREEN" "$C_RESET" "$*" >&2; }
-warn() { printf '%swarning:%s %s\n' "$C_YELLOW" "$C_RESET" "$*" >&2; }
+declare -g WARNINGS=()
+warn() { WARNINGS+=("$*"); printf '%swarning:%s %s\n' "$C_YELLOW" "$C_RESET" "$*" >&2; }
 err()  { printf '%serror:%s %s\n' "$C_RED" "$C_RESET" "$*" >&2; }
 die()  { err "$*"; exit 1; }
 

@@ -196,12 +196,15 @@ is_protected_service() {
 }
 
 # CI runs the kit version named in the project's workflow, which may not be this one.
+CI_REFS=()
 check_kit_versions() {
   local workflows=$PROJECT_DIR/.github/workflows refs ref major
+  CI_REFS=()
   [[ -d $workflows ]] || return 0
   refs=$(grep -rhoE 'alexisselorm/deploykit/\.github/workflows/deploy\.yml@[A-Za-z0-9._-]+|kit-ref:[[:space:]]*[A-Za-z0-9._-]+' "$workflows" 2>/dev/null \
     | sed -E 's/.*@//; s/kit-ref:[[:space:]]*//' | sort -u)
   [[ -n $refs ]] || return 0
+  while IFS= read -r ref; do [[ -n $ref ]] && CI_REFS+=("$ref"); done <<<"$refs"
   major=v${KIT_VERSION%%.*}
   info "this machine runs deploykit $KIT_VERSION; CI runs $(paste -sd' ' <<<"$refs")"
   if (($(wc -l <<<"$refs") > 1)); then
@@ -229,6 +232,49 @@ run_check() {
     return 1
   fi
   ok "$PROJECT ($KIT_ENV): env files, compose file and manifest are consistent"
+}
+
+cmd_check() {
+  local json=0
+  while (($#)); do
+    case $1 in
+      --json) json=1; shift ;;
+      *) die "unknown option for check: $1" ;;
+    esac
+  done
+  if ((json)); then
+    need_json
+    run_check_json
+  else
+    run_check
+  fi
+}
+
+run_check_json() {
+  WARNINGS=()
+  load_manifest
+  check_compose
+  check_env_files
+  check_gitignore
+  check_kit_versions
+  local problems=0 ok_json=true
+  if ((${#ERRORS[@]})); then problems=1 ok_json=false; fi
+  jq -n \
+    --argjson schema "$SCHEMA_VERSION" \
+    --argjson ok "$ok_json" \
+    --arg project "$PROJECT" \
+    --arg environment "$KIT_ENV" \
+    --arg kit "$KIT_VERSION" \
+    --argjson errors "$(json_array ${ERRORS[@]+"${ERRORS[@]}"})" \
+    --argjson warnings "$(json_array ${WARNINGS[@]+"${WARNINGS[@]}"})" \
+    --argjson ci_refs "$(json_array ${CI_REFS[@]+"${CI_REFS[@]}"})" \
+    '{schema_version: $schema, ok: $ok, project: $project, environment: $environment,
+      kit_version: $kit, errors: $errors, warnings: $warnings, ci_refs: $ci_refs}'
+  if ((${#ERRORS[@]})); then
+    local e
+    for e in "${ERRORS[@]}"; do err "$e"; done
+  fi
+  return $problems
 }
 
 check_match_values() {
@@ -346,33 +392,83 @@ cmd_env_import() {
 }
 
 cmd_env_diff() {
-  (($# == 0)) || die "env diff takes no arguments besides --env"
+  local json=0
+  while (($#)); do
+    case $1 in
+      --json) json=1; shift ;;
+      *) die "unknown option for env diff: $1" ;;
+    esac
+  done
+  ((json)) && need_json
   require_valid_manifest
   require_target
   need sops
   local path enc remote key differences=0
   declare -A repo=()
+  local -a file_parts=()
   for path in "${ENV_FILES[@]}"; do
     enc=$(encrypted_path "$path")
     remote=$(printf '%q' "$REMOTE_DIR/$path")
     if [[ ! -f $PROJECT_DIR/$enc ]]; then
       if is_optional_env_file "$path" && ! ssh_target "test -f $remote" </dev/null; then continue; fi
-      printf '%s: not in the repo\n' "$path"; differences=1; continue
+      if ((json)); then
+        file_parts+=("$(jq -n --arg path "$path" '{path: $path, status: "not_in_repo", differences: []}')")
+      else
+        printf '%s: not in the repo\n' "$path"
+      fi
+      differences=1; continue
     fi
     parse_into_parsed < <(sops_decrypt "$PROJECT_DIR/$enc")
     repo=()
     for key in "${!PARSED[@]}"; do repo[$key]=${PARSED[$key]}; done
     if ! ssh_target "test -f $remote" </dev/null; then
-      printf '%s: not on the server\n' "$path"; differences=1; continue
+      if ((json)); then
+        file_parts+=("$(jq -n --arg path "$path" '{path: $path, status: "not_on_server", differences: []}')")
+      else
+        printf '%s: not on the server\n' "$path"
+      fi
+      differences=1; continue
     fi
     parse_into_parsed < <(ssh_target "cat $remote" </dev/null)
+    local diff_lines="" kind=""
     for key in $(printf '%s\n' "${!repo[@]}" "${!PARSED[@]}" | sort -u); do
-      if [[ ! -v PARSED[$key] ]]; then printf '%s: %s only in the repo\n' "$path" "$key"; differences=1
-      elif [[ ! -v repo[$key] ]]; then printf '%s: %s only on the server\n' "$path" "$key"; differences=1
-      elif [[ ${PARSED[$key]} != "${repo[$key]}" ]]; then printf '%s: %s differs\n' "$path" "$key"; differences=1
+      if [[ ! -v PARSED[$key] ]]; then kind=only_in_repo
+      elif [[ ! -v repo[$key] ]]; then kind=only_on_server
+      elif [[ ${PARSED[$key]} != "${repo[$key]}" ]]; then kind=differs
+      else continue
+      fi
+      differences=1
+      if ((json)); then
+        diff_lines+="$key"$'\t'"$kind"$'\n'
+      else
+        case $kind in
+          only_in_repo) printf '%s: %s only in the repo\n' "$path" "$key" ;;
+          only_on_server) printf '%s: %s only on the server\n' "$path" "$key" ;;
+          differs) printf '%s: %s differs\n' "$path" "$key" ;;
+        esac
       fi
     done
+    if ((json)); then
+      local diffs_json
+      diffs_json=$(printf '%s' "$diff_lines" \
+        | jq -R -s 'split("\n") | map(select(length > 0) | split("\t") | {key: .[0], kind: .[1]})')
+      file_parts+=("$(jq -n --arg path "$path" --argjson diffs "$diffs_json" \
+        '{path: $path, status: "present", differences: $diffs}')")
+    fi
   done
+  if ((json)); then
+    local files_json has_differences=false
+    ((differences)) && has_differences=true
+    if ((${#file_parts[@]})); then
+      files_json=$(printf '%s\n' "${file_parts[@]}" | jq -s -c .)
+    else
+      files_json='[]'
+    fi
+    jq -n --argjson schema "$SCHEMA_VERSION" --arg project "$PROJECT" --arg environment "$KIT_ENV" \
+      --argjson diffs "$has_differences" --argjson files "$files_json" \
+      '{schema_version: $schema, project: $project, environment: $environment,
+        has_differences: $diffs, files: $files}'
+  fi
   if ((differences)); then return 1; fi
   ok "$KIT_ENV: repo and $TARGET_HOST:$REMOTE_DIR hold the same values"
 }
@@ -485,33 +581,76 @@ cmd_env_edit() {
 }
 
 cmd_env_list() {
+  local json=0
+  while (($#)); do
+    case $1 in
+      --json) json=1; shift ;;
+      *) die "unknown option for env list: $1" ;;
+    esac
+  done
+  ((json)) && need_json
   require_valid_manifest
-  local path enc example key state
+  local path enc example key state machine optional
+  local -a file_parts=()
   for path in "${ENV_FILES[@]}"; do
     enc=$(encrypted_path "$path")
     example=$PROJECT_DIR/$path.example
-    printf '%s\n' "$path"
+    if is_optional_env_file "$path"; then optional=true; else optional=false; fi
     if is_unset_optional "$path"; then
-      printf '  (optional, not set for %s)\n' "$KIT_ENV"
+      if ((json)); then
+        file_parts+=("$(jq -n --arg path "$path" --argjson optional "$optional" \
+          '{path: $path, optional: $optional, present: false, status: "optional_unset", keys: []}')")
+      else
+        printf '%s\n  (optional, not set for %s)\n' "$path" "$KIT_ENV"
+      fi
       continue
     fi
     if [[ ! -f $PROJECT_DIR/$enc ]]; then
-      printf '  (no %s)\n' "$enc"
+      if ((json)); then
+        file_parts+=("$(jq -n --arg path "$path" --argjson optional "$optional" \
+          '{path: $path, optional: $optional, present: false, status: "missing", keys: []}')")
+      else
+        printf '%s\n  (no %s)\n' "$path" "$enc"
+      fi
       continue
     fi
+    if ((!json)); then printf '%s\n' "$path"; fi
     declare -A have=() want=()
     while IFS= read -r key; do [[ -n $key ]] && have[$key]=1; done < <(encrypted_keys "$PROJECT_DIR/$enc")
     if [[ -f $example ]]; then
       while IFS= read -r key; do [[ -n $key ]] && want[$key]=1; done < <(dotenv_keys "$example")
     fi
+    local key_rows=""
     for key in $(printf '%s\n' "${!have[@]}" "${!want[@]}" | sort -u); do
-      if [[ -v have[$key] && -v want[$key] ]]; then state=set
-      elif [[ -v have[$key] ]]; then state="set, not in .example"
-      elif is_allowed_missing "$path:$key"; then state="unset (allowed)"
-      else state=MISSING
+      if [[ -v have[$key] && -v want[$key] ]]; then state=set; machine=set
+      elif [[ -v have[$key] ]]; then state="set, not in .example"; machine=undocumented
+      elif is_allowed_missing "$path:$key"; then state="unset (allowed)"; machine=allowed
+      else state=MISSING; machine=missing
       fi
-      printf '  %-36s %s\n' "$key" "$state"
+      if ((json)); then
+        key_rows+="$key"$'\t'"$machine"$'\n'
+      else
+        printf '  %-36s %s\n' "$key" "$state"
+      fi
     done
+    if ((json)); then
+      local keys_json
+      keys_json=$(printf '%s' "$key_rows" \
+        | jq -R -s 'split("\n") | map(select(length > 0) | split("\t") | {name: .[0], state: .[1]})')
+      file_parts+=("$(jq -n --arg path "$path" --argjson optional "$optional" --argjson keys "$keys_json" \
+        '{path: $path, optional: $optional, present: true, status: "present", keys: $keys}')")
+    fi
     unset have want
   done
+  if ((json)); then
+    local files_json
+    if ((${#file_parts[@]})); then
+      files_json=$(printf '%s\n' "${file_parts[@]}" | jq -s -c .)
+    else
+      files_json='[]'
+    fi
+    jq -n --argjson schema "$SCHEMA_VERSION" --arg project "$PROJECT" --arg environment "$KIT_ENV" \
+      --argjson files "$files_json" \
+      '{schema_version: $schema, project: $project, environment: $environment, files: $files}'
+  fi
 }

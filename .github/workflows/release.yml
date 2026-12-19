@@ -31,6 +31,13 @@ jobs:
       - name: Lint and test
         run: make check
 
+      - name: TUI tests
+        run: |
+          python3 -m venv "$RUNNER_TEMP/tui-venv"
+          "$RUNNER_TEMP/tui-venv/bin/python" -m pip install --disable-pip-version-check \
+            --require-hashes -r tui/requirements-dev.txt
+          make tui-test TUI_PYTHON="$RUNNER_TEMP/tui-venv/bin/python"
+
       - name: Build release tarball
         run: make dist
 
