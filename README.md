@@ -8,15 +8,66 @@ unchanged to a shared VPS or to its own server.
 
 ## Install
 
+No checkout needed. The installer downloads the latest release tarball, verifies its
+checksum, installs the library in `~/.local/lib/deploykit` and links `kit` into
+`~/.local/bin`:
+
 ```bash
-git clone git@github.com:alexisselorm/deploykit.git ~/.deploykit
-~/.deploykit/scripts/install-deps.sh     # pinned yq + sops into ~/.local/bin
+curl -fsSL https://raw.githubusercontent.com/alexisselorm/deploykit/main/install.sh | sh
 sudo apt install age                     # or brew install age
-ln -s ~/.deploykit/bin/kit ~/.local/bin/kit
 mkdir -p ~/.config/sops/age && age-keygen -o ~/.config/sops/age/keys.txt   # once per machine
 ```
 
+`--with-deps` also installs the pinned yq and sops (Linux x86_64 or aarch64):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/alexisselorm/deploykit/main/install.sh | sh -s -- --with-deps
+```
+
+Other options (`sh install.sh --help`): `--version VER` pins a release, `--prefix DIR` and
+`--bin-dir DIR` move the install, `--from DIR|TARBALL` installs from a local checkout or
+release tarball without the network, and `--uninstall` removes an installation. `--force`
+replaces a regular file at `bin/kit` instead of refusing. From a checkout:
+
+```bash
+./install.sh --from . --prefix "$HOME/.local"    # or: make install PREFIX="$HOME/.local"
+make dist                                        # dist/deploykit-$(cat VERSION).tar.gz + .sha256
+```
+
+Updating is running the installer again. Uninstalling is
+`~/.local/lib/deploykit/install.sh --uninstall --prefix ~/.local`.
+
+Downloads must be `https://` or `file://`. The installer verifies the release's SHA-256
+checksum before unpacking, refuses archives that contain links or paths outside the
+archive, and does not replace a regular file at `bin/kit` without `--force`. The release
+workflow runs the lint and test suite on the tagged tree before it publishes the tarball
+and checksum.
+
 Requires bash 4+. The server needs only bash, `docker compose` and `flock`.
+
+## As a library
+
+The installed tree is also a shell library. Sourcing `PREFIX/lib/deploykit/deploykit.sh`
+defines `kit`, `deploykit` and a `kit_<command>` function per command. Each call runs in a
+subshell with the kit's strict mode, so failures return a non-zero status instead of
+exiting your script, and the kit's helper functions do not land in your shell. Flags are
+the same as the CLI; `-C DIR` and `--env ENV` may follow the command.
+
+```bash
+source ~/.local/lib/deploykit/deploykit.sh
+kit_check -C ~/src/sample-app
+if kit_deploy -C ~/src/sample-app --env prod --dry-run; then
+  kit_deploy -C ~/src/sample-app --env prod
+fi
+kit_env_list -C ~/src/sample-app --env prod
+out=$(kit_status -C ~/src/sample-app)         # stdout can be captured
+```
+
+Functions: `kit`, `deploykit`, `kit_check`, `kit_render`, `kit_deploy`, `kit_rollback`,
+`kit_status`, `kit_logs`, `kit_init`, `kit_version`, `kit_env` with
+`kit_env_pull|import|diff|list|set|unset|edit`, `kit_team` with
+`kit_team_list|add|remove`, `kit_server_traefik`, `kit_ci_known_hosts`.
+
 
 ## What a project has
 
@@ -263,9 +314,14 @@ docker compose -f docker-compose.prod.yml up -d --wait
 
 ```bash
 scripts/install-deps.sh --dev ~/.local/bin     # pinned yq, sops, age, shellcheck, bats, parallel
-shellcheck -x bin/kit remote/remote.sh scripts/install-deps.sh tests/helpers.bash
-bats --jobs 8 tests/
+make lint                                      # shellcheck
+make test                                      # bats --jobs
+make dist                                      # release tarball + .sha256
 ```
 
 Deploy tests run the real remote script through `ssh` and `docker` stand-ins. Breaking
-changes bump the manifest `version` and the major tag (`v2`).
+changes bump the manifest `version` and the major tag (`v2`). CI runs shellcheck, the bats
+groups, and a package job that builds the release tarball, checks it holds only runtime
+files, and smoke-tests install and uninstall from it. Pushing a tag `vX.Y.Z` that matches
+`VERSION` runs `make check` and publishes `deploykit-X.Y.Z.tar.gz` and its `.sha256` on
+GitHub Releases, which is what `install.sh` downloads.

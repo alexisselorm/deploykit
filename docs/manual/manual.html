@@ -359,18 +359,16 @@ svg .ld { stroke: var(--graphite); stroke-width: 1.1; fill: none; stroke-dasharr
 <table class="keep">
   <thead><tr><th style="width:24%">Where</th><th style="width:30%">Needs</th><th>Notes</th></tr></thead>
   <tr><td>Your machine</td><td>bash 4+, ssh, tar, git, jq</td><td>Linux or WSL; macOS needs a newer bash than the system one</td></tr>
-  <tr><td></td><td>yq v4.54.1, sops v3.13.3</td><td>Pinned and checksum-verified by <code>scripts/install-deps.sh</code></td></tr>
+  <tr><td></td><td>yq v4.54.1, sops v3.13.3</td><td>Pinned and checksum-verified by <code>install-deps.sh</code> (shipped with the kit, or <code>--with-deps</code>)</td></tr>
   <tr><td></td><td>age</td><td>From your package manager; used to create keys</td></tr>
   <tr><td>Server</td><td>bash, docker with compose, flock</td><td>Standard on Ubuntu and Debian</td></tr>
 </table>
 
 <h3>Install</h3>
-<pre><code>git clone git@github.com:alexisselorm/deploykit.git ~/.deploykit
-~/.deploykit/scripts/install-deps.sh          <span class="c"># yq + sops into ~/.local/bin</span>
+<pre><code>curl -fsSL https://raw.githubusercontent.com/alexisselorm/deploykit/main/install.sh | sh -s -- --with-deps
 sudo apt install age
-ln -s ~/.deploykit/bin/kit ~/.local/bin/kit
 kit version</code></pre>
-<p>Updating is <code>git -C ~/.deploykit pull</code>. The symlink means the new version is used at once.</p>
+<p>The installer downloads the release tarball and its checksum, verifies it, installs the library under <code>~/.local/lib/deploykit</code>, and links <code>~/.local/bin/kit</code>. Use <code>--version VER</code> to pin a release, <code>--prefix DIR</code> for another location, <code>--from DIR|TARBALL</code> to install offline from a checkout or tarball, and <code>--uninstall</code> to remove it. Updating is running the installer again. The installed tree is also a shell library: <code>source ~/.local/lib/deploykit/deploykit.sh</code> defines <code>kit_check</code>, <code>kit_deploy</code> and the other commands as functions that return a status instead of exiting your script.</p>
 
 <h3>Your age key</h3>
 <p>age keys are what sops encrypts to. Each person and each CI pipeline that must decrypt an environment has one. Create yours once per machine:</p>

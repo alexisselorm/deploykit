@@ -15,7 +15,7 @@ die()  { err "$*"; exit 1; }
 need() {
   local tool
   for tool in "$@"; do
-    command -v "$tool" >/dev/null 2>&1 || die "$tool not found in PATH (see scripts/install-deps.sh)"
+    command -v "$tool" >/dev/null 2>&1 || die "$tool not found in PATH (install the pinned tools with: $KIT_ROOT/scripts/install-deps.sh)"
   done
 }
 

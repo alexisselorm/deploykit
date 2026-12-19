@@ -15,7 +15,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/tools
       - name: Shellcheck
-        run: shellcheck -x bin/kit remote/remote.sh scripts/install-deps.sh tests/helpers.bash
+        run: shellcheck -x bin/kit deploykit.sh install.sh remote/remote.sh scripts/install-deps.sh tests/helpers.bash
+      - name: Installer stays POSIX sh
+        run: shellcheck -s sh install.sh
+      - name: Workflow YAML parses
+        run: yq '.' .github/workflows/*.yml .github/actions/tools/action.yml >/dev/null
       - name: Every test file is in a test group
         run: |
           missing=0
@@ -47,3 +51,55 @@ jobs:
         run: |
           read -ra files <<<"$FILES"
           bats --jobs "$(( $(nproc) * 2 ))" "${files[@]}"
+
+  package:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/tools
+      - name: Installer and library tests
+        run: bats --jobs "$(nproc)" tests/library.bats tests/install.bats
+      - name: Build release artifacts
+        run: |
+          set -euo pipefail
+          version=$(cat VERSION)
+          make dist
+          (cd dist && sha256sum -c "deploykit-$version.tar.gz.sha256")
+      - name: Release tarball holds only the runtime files
+        run: |
+          set -euo pipefail
+          version=$(cat VERSION)
+          tar -tzf "dist/deploykit-$version.tar.gz" \
+            | sed "s|^deploykit-$version/||" \
+            | grep -v '/$' | sed '/^$/d' | LC_ALL=C sort >"$RUNNER_TEMP/contents"
+          cat >"$RUNNER_TEMP/expected" <<'EOF'
+          LICENSE
+          README.md
+          VERSION
+          bin/kit
+          deploykit.sh
+          install.sh
+          lib/ci.sh
+          lib/cli.sh
+          lib/common.sh
+          lib/deploy.sh
+          lib/envfiles.sh
+          lib/init.sh
+          lib/project.sh
+          lib/server.sh
+          lib/team.sh
+          remote/remote.sh
+          remote/traefik/docker-compose.yml
+          scripts/install-deps.sh
+          EOF
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/contents"
+      - name: Smoke-test the installer from the release tarball
+        run: |
+          set -euo pipefail
+          version=$(cat VERSION)
+          sh install.sh --from "dist/deploykit-$version.tar.gz" --prefix "$RUNNER_TEMP/kit"
+          test "$("$RUNNER_TEMP/kit/bin/kit" version)" = "deploykit $version"
+          test "$(bash -c "source '$RUNNER_TEMP/kit/lib/deploykit/deploykit.sh'; kit version")" = "deploykit $version"
+          sh install.sh --uninstall --prefix "$RUNNER_TEMP/kit"
+          test ! -e "$RUNNER_TEMP/kit/lib/deploykit"
+          test ! -e "$RUNNER_TEMP/kit/bin/kit"
