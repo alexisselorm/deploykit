@@ -25,7 +25,7 @@ setup() {
 
 @test "info lists every environment and resolves VPS_* fallbacks" {
   yq -i 'del(.environments.prod.host) | .environments.staging = {"server": "shared"}' deploy/manifest.yml
-  run --separate-stderr env VPS_HOST=ci.invalid kit info --json
+  VPS_HOST=ci.invalid run --separate-stderr kit info --json
   [ "$status" -eq 0 ]
   echo "$output" | jq -e '
     (.environments | map(.name) | sort) == ["prod", "staging"]
