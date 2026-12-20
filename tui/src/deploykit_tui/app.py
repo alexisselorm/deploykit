@@ -140,8 +140,8 @@ class DeployKitApp(App[None]):
                         yield Select([], id="log-service", allow_blank=True, prompt="all services")
                         yield Input(value="100", placeholder="tail", id="log-tail")
                         yield Checkbox("follow", value=True, id="log-follow")
-                        yield Button("Start", id="logs-start", variant="primary")
-                        yield Button("Stop", id="logs-stop")
+                        yield Button("Show logs", id="logs-start", variant="primary")
+                        yield Button("Stop logs", id="logs-stop")
                     yield RichLog(id="logs-view", max_lines=2000, wrap=True, markup=False)
             with TabPane("Server", id="tab-server"):
                 yield Static(Text(""), id="server-body")
@@ -196,6 +196,10 @@ class DeployKitApp(App[None]):
         select = self.query_one("#log-service", Select)
         select.set_options(options)
         select.value = ""
+        if not self.logs_lines:
+            view = self.query_one("#logs-view", RichLog)
+            view.clear()
+            view.write(Text("Press Show logs (g) to stream container logs from the server.", style="dim"))
 
     # ------------------------------------------------------------------ helpers
 
@@ -957,7 +961,8 @@ class DeployKitApp(App[None]):
 
     def _logs_line(self, line: str) -> None:
         self.logs_lines.append(line)
-        self.query_one("#logs-view", RichLog).write(line)
+        # docker compose colours its output; render the escapes instead of printing them.
+        self.query_one("#logs-view", RichLog).write(Text.from_ansi(line))
 
     def _logs_finished(self, returncode: int) -> None:
         self.logs_proc = None
