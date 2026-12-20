@@ -12,8 +12,8 @@ setup() {
 printf '%s\n' "$@" >"$KIT_TUI_ARGS"
 EOF
   chmod +x "$BATS_TEST_TMPDIR/kit-tui"
-  run env KIT_TUI_BIN="$BATS_TEST_TMPDIR/kit-tui" KIT_TUI_ARGS="$BATS_TEST_TMPDIR/args" \
-    kit tui --kit-bin /opt/kit
+  KIT_TUI_BIN="$BATS_TEST_TMPDIR/kit-tui" KIT_TUI_ARGS="$BATS_TEST_TMPDIR/args" \
+    run kit tui --kit-bin /opt/kit
   [ "$status" -eq 0 ]
   mapfile -t got <"$BATS_TEST_TMPDIR/args"
   [ "${got[0]}" = "--project" ]
@@ -30,8 +30,8 @@ EOF
 printf '%s\n' "$@" >"$KIT_TUI_ARGS"
 EOF
   chmod +x "$BATS_TEST_TMPDIR/kit-tui"
-  run env KIT_TUI_BIN="$BATS_TEST_TMPDIR/kit-tui" KIT_TUI_ARGS="$BATS_TEST_TMPDIR/args" \
-    kit tui --env staging
+  KIT_TUI_BIN="$BATS_TEST_TMPDIR/kit-tui" KIT_TUI_ARGS="$BATS_TEST_TMPDIR/args" \
+    run kit tui --env staging
   [ "$status" -eq 0 ]
   mapfile -t got <"$BATS_TEST_TMPDIR/args"
   [ "${got[0]}" = "--project" ]
@@ -40,7 +40,7 @@ EOF
 }
 
 @test "kit tui explains when kit-tui is missing or not executable" {
-  run env KIT_TUI_BIN=/nonexistent/kit-tui kit tui
+  KIT_TUI_BIN=/nonexistent/kit-tui run kit tui
   [ "$status" -ne 0 ]
   [[ $output == *"kit-tui is not executable"* ]]
 }
