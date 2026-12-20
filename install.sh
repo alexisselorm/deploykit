@@ -43,7 +43,7 @@ Installs deploykit's library and the kit command.
 
 Examples:
   install.sh                              latest release into ~/.local
-  install.sh --version 2.5.1 --prefix /usr/local
+  install.sh --version 2.6.0 --prefix /usr/local
   install.sh --from .                     from the current checkout
   install.sh --with-tui                   also install kit-tui
   install.sh --uninstall

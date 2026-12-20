@@ -14,7 +14,7 @@ environment with resolved target fields.
 ```json
 {
   "schema_version": 1,
-  "kit_version": "2.5.1",
+  "kit_version": "2.6.0",
   "project": "sample-app",
   "compose": "docker-compose.prod.yml",
   "traefik": "external",
@@ -53,7 +53,7 @@ environment's `sources` names where `host`, `user` and `port` came from: `manife
   "ok": true,
   "project": "sample-app",
   "environment": "prod",
-  "kit_version": "2.5.1",
+  "kit_version": "2.6.0",
   "errors": [],
   "warnings": ["warning text"],
   "ci_refs": ["v2"]
